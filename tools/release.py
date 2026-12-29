@@ -85,7 +85,7 @@ def fetch(c):
                 break
             except OSError as e:
                 if k==4: raise Stop(f"download failed, run again to resume: {c['id']}: {e}")
-                time.sleep(20*(k+1))
+                w=str((getattr(e,'headers',None) or {}).get('Retry-After','')); time.sleep(min(int(w)+30,3600) if w.isdigit() else 20*(k+1))   # wait as long as the site asks
         need(filesha(p+'.part','sha1')==c['sha1'],f"{c['id']}: the downloaded file is not the one listed in the pool"); os.replace(p+'.part',p)
     return p
 def prepare(L,rnd,plan,pool):
