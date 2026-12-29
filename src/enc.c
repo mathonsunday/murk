@@ -12,7 +12,7 @@ static void restore(Codec*C,int x,int y,int w,int h,const Save*s){const pel*o=s-
     int16_t*L=C->L[pl]+((y&63)>>k)*SB+((x&63)>>k);const int16_t*M=s->l[pl];for(int j=0;j<h>>k;j++)memcpy(L+j*SB,M+j*(w>>k),(w>>k)*2);}
   for(int j=0;j<h>>3;j++)memcpy(G(C,x,y+j*8),s->g+j*8,(w>>3)*sizeof(Info));C->h=s->h;}
 #include "snowfit.h"
-static int SNOW=0;static Speck*SP_;static int NSP;static int*SD;
+static int SNOW=1;static Speck*SP_;static int NSP;static int*SD;
 static float now_bits(Codec*C){return C->c.bits;}
 
 // ---------- quantisation: walk the scan in coding order, choosing each level by cost ----------

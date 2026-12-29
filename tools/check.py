@@ -7,7 +7,7 @@ from clips import *
 CASES=[('bio',5,22),('occ',5,30)]
 def build(d,edits=(),flags=''):
     os.makedirs(d,exist_ok=True)
-    for f in ('common.h','format.h','enc.c','dec.c'): shutil.copy('src/'+f,d)
+    for f in ('common.h','format.h','snow.h','snowfit.h','enc.c','dec.c'): shutil.copy('src/'+f,d)
     for f,a,b in edits:
         s=open(f'{d}/{f}').read(); assert a in s,('edit not found',f,a); open(f'{d}/{f}','w').write(s.replace(a,b,1))
     for p,o in (('enc','murkenc'),('dec','murkdec')):
@@ -36,13 +36,17 @@ SH,DE,EN='both','decoder','encoder'
 M=[('decoder rounds bi-prediction differently',DE,[('format.h','+16)>>5)','+15)>>5)')],None),
  ('decoder skips deblocking',DE,[('dec.c','deblock(C);','')],None),
  ('decoder fuses multiply-adds',DE,[],None),
- ('encoder reports the source as its picture',EN,[('enc.c','clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}','srcb[s[i].poc*fs+(pl?W*H+(pl-1)*W*H/4:0)+y*w+x];}}}')],None),
+ ('encoder reports the source as its picture',EN,[('enc.c','*o++=clampi((z+2)>>2,0,255);}','*o++=srcb[s[i].poc*fs+(pl?W*H+(pl-1)*W*H/4:0)+y*w+x];}')],None),
  ('one byte damaged',None,[],flip),('file cut in half',None,[],cut),
  ('shared: wrong half-pixel filter',SH,[('common.h','{-1,4,-11,40,40,-11,4,-1}','{-1,4,-11,44,36,-11,4,-1}')],None),
  ('shared: 4x4 transforms lost (the real defect)',SH,[('format.h','#define TXMIN 8','#define TXMIN 16')],None),
  ('shared: transform scaled wrongly',SH,[('common.h','(k?2.0:1.0)','(k?2.0:1.1)')],None),
  ('shared: adaptive filter classes scrambled',SH,[('format.h','dir=2*a<=3*b?0','dir=x&1?0')],None),
  ('shared: chroma motion off by one eighth',SH,[('format.h','*b=CF[mv[1]&7]','*b=CF[(mv[1]+1)&7]')],None),
+ ('decoder draws specks 1/16 pixel off',DE,[('snow.h','int X=x>>4,Y=y>>4,r=GR[sg]+1;','x++;int X=x>>4,Y=y>>4,r=GR[sg]+1;')],None),
+ ('decoder forgets the specks',DE,[('dec.c','if(SNOW&&!pl)','if(0)')],None),
+ ('decoder ignores streak shapes',DE,[('snow.h','if(!p->sh){','if(1){')],None),
+ ('encoder finder draws at the wrong place',EN,[('snowfit.h','for(int u=lo;u<=hi;u++){speck_draw(&p,u,D);','for(int u=lo;u<=hi;u++){speck_draw(&p,MAX(lo,u-1),D);')],None),
  ('shared: motion prediction ignored',SH,[('format.h','if(c[i].ref[k]==r){mv[0]=c[i].mv[k][0]','if(0){mv[0]=c[i].mv[k][0]'),],None)]
 def mutant(a):
     i,(name,side,ed,hook)=a; d=f'{W}/mut{i}'

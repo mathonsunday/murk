@@ -64,7 +64,8 @@ static int fit_speck(const Seed*z,Speck*P){
         float ex=fabsf(bx-ax-ux*len)*2,ey=fabsf(by-ay-uy*len)*2,q=dc[i][p]+c+3.5f+(ex<.5f?1:1.5f+2*log2f(1+ex))+(ey<.5f?1:1.5f+2*log2f(1+ey));if(q<bc){bc=q;best=p;}}
       if(best>=0&&bc<dc[i+len][l]){dc[i+len][l]=bc;df[i+len][l]=best;}}
   int l=-1;for(int k=0;k<NLEN;k++)if(l<0||dc[R-1][k]<dc[R-1][l])l=k;if(dc[R-1][l]>=1e29f)return 0;
-  int st[KMAX],k=0,i=R-1,first=1;st[k++]=i;while(i>0){int g=SLEN[l];int j;if(first){j=-1;for(int q=0;q<R;q++)if(MIN(g,R-1-q)==R-1-q&&(l==0||SLEN[l-1]<R-1-q)&&dc[q][df[i][l]]<1e29f){/* last piece may be cut short: pick the start whose cost matches */int A=lo+q,B=lo+i,len=i-q;float ax=QP(qx[A])*.5f,ay=QP(qy[A])*.5f,bx=QP(qx[B])*.5f,by=QP(qy[B])*.5f,c=0;(void)ax;(void)ay;(void)bx;(void)by;(void)c;(void)len;if(j<0||dc[q][df[i][l]]<dc[j][df[i][l]])j=q;}first=0;if(j<0)return 0;}else j=i-g;if(j<0)return 0;l=df[i][l];i=j;if(k>=KMAX)return 0;st[k++]=i;}
+  int st[KMAX],k=0,i=R-1,first=1;st[k++]=i;while(i>0){int g=SLEN[l];int j;if(first){j=-1;for(int q=0;q<R;q++)if(MIN(g,R-1-q)==R-1-q&&(l==0||SLEN[l-1]<R-1-q)&&dc[q][df[i][l]]<1e29f){ // the last piece may be cut short
+        if(j<0||dc[q][df[i][l]]<dc[j][df[i][l]])j=q;}first=0;if(j<0)return 0;}else j=i-g;if(j<0)return 0;l=df[i][l];i=j;if(k>=KMAX)return 0;st[k++]=i;}
   Speck p;memset(&p,0,sizeof p);p.t0=lo;p.n=n;p.sg=sg;p.nk=k;for(int q=0;q<k;q++){int u=lo+st[k-1-q];p.kt[q]=u;p.kx[q]=clampi(QP(qx[u]),-60,2*W+60);p.ky[q]=clampi(QP(qy[u]),-60,2*H+60);p.ka[q]=amp_idx(qa[u]);if(q&&AB(p.ka[q]-p.ka[q-1])==1)p.ka[q]=p.ka[q-1];}
   Speck rnd=p;
   if(SNSH){ // is it a streak? compare shapes on a few frames
