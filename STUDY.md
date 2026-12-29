@@ -27,7 +27,7 @@ Water noise is reported but not counted, because random noise cannot be predicte
 
 # Result
 
-**The rule says continue: best case 15.7% (threshold 10%). I don't think that result justifies building.**
+**Inconclusive.** The best case was 15.7%, above the 10% threshold, so the rule written in advance says to build the particle layer. But that rule was one-sided and the method check failed, so this shows neither that a particle layer would work nor that it wouldn't. Only building one can.
 
 | Part of the picture | Mean share of AV1's bits, 10 open-water clips |
 |---|---|
@@ -36,6 +36,7 @@ Water noise is reported but not counted, because random noise cannot be predicte
 | Haze | about 0% |
 
 - **Method check failed.** The remover left 20-36% of planted particle cost behind (limit: 10%), so particle shares are probably too low. That pushes in favour of continuing.
+- **The source clips limit the haze and noise result.** They were H.264 web copies, scaled down from 1080p. Both steps can remove faint noise and haze texture before AV1 sees them, so the near-zero figures may not hold for raw footage.
 - **The rule was one-sided.** It used a best case, so it could prove "stop" but not "go". That was a design mistake.
 - **The verdict rests on one assumption**, 1 bit per particle per frame. At 2 bits the best case is 8.4%, at 3 bits 4.0%, at 4 bits 1.7%.
 - **AV1 already spends only 2-5 bits per detected particle per frame**, covering position, shape and brightness.
