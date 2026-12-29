@@ -2,7 +2,7 @@
 import sys; sys.path.insert(0,'tools')
 import clips; clips.N=33
 import anchor; anchor.N=33
-import run; run.N=33; run.QPS=[14,21,28]
+import run; run.N=33; run.QPS=[18,25,32]
 import json,os
 from clips import *
 for n in DEV:

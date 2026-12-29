@@ -10,6 +10,7 @@ int main(int c,char**v){
   FILE*f=fopen(v[1],"rb");if(!f)return 1;fseek(f,0,2);long n=ftell(f);rewind(f);uint8_t*b=malloc(n);if(fread(b,1,n,f)!=(size_t)n)return 1;fclose(f);
   if(n<12||memcmp(b,"MRK",3)){fprintf(stderr,"not a murk file\n");return 1;}
   W=b[4]*64;H=b[5]*64;N=b[6]|b[7]<<8;int bq=b[8],cq=(int8_t)b[9];if(!W||!H||!N)return 1;init_all();
+  if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}
   Codec*C=codec_new();C->c.buf=b;C->c.len=n;C->c.pos=10;dec_start(&C->c);
   uint8_t*out=malloc((size_t)W*H*3/2*N);Sch s[4096];int k=sched(s);
   for(int i=0;i<k;i++){frame_begin(C,&s[i]);int dq=num(&C->c,E_HDR,s[i].layer,0);set_qp(C,bq+dq,cq);

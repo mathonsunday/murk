@@ -3,12 +3,16 @@ import sys,os,subprocess,json,time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0,os.path.dirname(__file__))
 from clips import *; from anchor import score; import bd
-QPS=[12,17,22,27,32]
+PRIOR=os.environ.get('PRIOR',''); DUMP=os.environ.get('DUMP','')
+QPS=[16,21,26,31,36]
 R0=W+'/..'
 def one(a):
-    b,tag,n,q,kv=a; t=f'{W}/m_{tag}_{n}_{q}'; ref=f'{W}/{n}.yuv'; t0=time.time()
-    subprocess.run([f'{R0}/{b}/murkenc',ref,str(WI),str(HE),str(N),str(q),t+'.murk',t+'.rec',*kv],check=True); t1=time.time()
-    subprocess.run([f'{R0}/{b}/murkdec',t+'.murk',t+'.yuv'],check=True); t2=time.time()
+    b,tag,n,q,kv=a; t=f'{W}/m_{tag}_{n}_{q}'; ref=f'{W}/{n}.yuv'; env=dict(os.environ)
+    if PRIOR: env['MURK_PRIOR']=PRIOR.replace('@',n)
+    if DUMP: env['MURK_DUMP']=f'{W}/{n}_{q}.cnt'
+    t0=time.time()
+    subprocess.run([f'{R0}/{b}/murkenc',ref,str(WI),str(HE),str(N),str(q),t+'.murk',t+'.rec',*kv],check=True,env=env); t1=time.time()
+    subprocess.run([f'{R0}/{b}/murkdec',t+'.murk',t+'.yuv'],check=True,env=env); t2=time.time()
     assert open(t+'.rec','rb').read()==open(t+'.yuv','rb').read(),f'MISMATCH {n} {q}'
     s=score(ref,t+'.yuv',os.path.getsize(t+'.murk')); os.remove(t+'.rec'); os.remove(t+'.yuv')
     return dict(codec=tag,clip=n,q=q,sec=round(t1-t0,1),dec=round(t2-t1,2),**s)

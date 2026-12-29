@@ -29,10 +29,17 @@ typedef struct {
   Slot s[NEL][NC][CSZ]; float w[NEL][NSEL][NC];
 } Coder;
 static float stT[4096],sqT[4097],costT[4097],confT[256]; static float rateT[256];
+static const float NSC[7]={1,3.2f,1.7f,1.2f,1.0f,0.9f,0.8f}; // so few-context elements start as confident as many-context ones
 static double xln(double v){ // own logarithm: only + - * /, so identical everywhere
   int k=0; while(v>1.5){v/=2;k++;} while(v<0.75){v*=2;k--;}
   double z=(v-1)/(v+1),z2=z*z,t=z,s=0; for(int i=1;i<40;i+=2){s+=t/i;t*=z2;} return 2*s+k*0.69314718055994530942;}
 static double xexp(double v){int neg=v<0; if(neg)v=-v; int k=0; while(v>0.1){v/=2;k++;} double t=1,s=1; for(int i=1;i<14;i++){t*=v/i;s+=t;} while(k--)s*=s; return neg?1/s:s;}
+#ifndef W0
+#define W0 0.3f
+#endif
+#ifndef MLR
+#define MLR 0.01f
+#endif
 #ifndef LIMIT
 #define LIMIT 160
 #endif
@@ -42,9 +49,13 @@ static void init_tables(void){
   for(int i=0;i<=4096;i++){double p=(i<1?0.5:i)/4096.0; costT[i]=(float)(-xln(p)/0.69314718055994530942);}
   for(int i=0;i<256;i++){confT[i]=(float)((i+0.4)/(i+1.6)); rateT[i]=(float)(1/(i+1.6));}
 }
+// starting statistics learned from development clips; part of the format, so both programs need the same file
+static Slot*PRS;static float*PRW;static uint32_t*CNT;
+static int prior_load(const char*fn){FILE*f=fopen(fn,"rb");if(!f)return 0;size_t a=(size_t)NEL*NC*CSZ,b=(size_t)NEL*NSEL*NC;PRS=malloc(a*sizeof(Slot));PRW=malloc(b*4);int ok=fread(PRS,sizeof(Slot),a,f)==a&&fread(PRW,4,b,f)==b;fclose(f);return ok;}
 static void coder_reset(Coder*c){
+  if(PRS){memcpy(c->s,PRS,sizeof c->s);memcpy(c->w,PRW,sizeof c->w);return;}
   for(int e=0;e<NEL;e++){for(int i=0;i<NC;i++)for(int j=0;j<CSZ;j++)c->s[e][i][j]=(Slot){32768,0};
-    for(int k=0;k<NSEL;k++)for(int i=0;i<NC;i++)c->w[e][k][i]=0.3f;}
+    for(int k=0;k<NSEL;k++)for(int i=0;i<NC;i++)c->w[e][k][i]=W0;}
 }
 static inline void put(Coder*c,int b){ if(c->pos==c->cap){c->cap=c->cap*2+4096;c->buf=realloc(c->buf,c->cap);} c->buf[c->pos++]=b;}
 static inline int get(Coder*c){return c->pos<c->len?c->buf[c->pos++]:(c->pos++,0);}
@@ -63,12 +74,13 @@ static inline int bitn(Coder*c,int el,int sel,int b,int n,const int*cx){
     Slot*a=&c->s[el][0][cx[0]]; int p=a->p; if(n>1){Slot*d=&c->s[el][1][cx[1]]; p=(p+d->p)>>1;}
     c->bits+=costT[(b?p:65536-p)>>4]; return b;}
   Slot*s[NC]; float st[NC],dot=0,*w=c->w[el][sel];
-  for(int i=0;i<n;i++){s[i]=&c->s[el][i][cx[i]]; int k=MIN(s[i]->n,255); st[i]=stT[s[i]->p>>4]*confT[k]; dot=dot+w[i]*st[i];}
+  for(int i=0;i<n;i++){s[i]=&c->s[el][i][cx[i]]; int k=MIN(s[i]->n,255); st[i]=stT[s[i]->p>>4]*confT[k]; dot=dot+w[i]*st[i];} dot=dot*NSC[n];
   if(dot>11.9f)dot=11.9f; if(dot<-11.9f)dot=-11.9f;
   float t=dot*170.0f+2048.0f; int ti=(int)t; float fr=t-(float)ti; float d1=sqT[ti+1]-sqT[ti]; float p=sqT[ti]+fr*d1;
   int pi=(int)(p*65536.0f); pi=clampi(pi,24,65536-24);
   b=ac(c,b,pi);
-  float err=((b?1.0f:0.0f)-p)*0.02f;
+  if(CNT)for(int i=0;i<n;i++)CNT[(((size_t)el*NC+i)*CSZ+cx[i])*2+b]++;
+  float err=((b?1.0f:0.0f)-p)*MLR;
   for(int i=0;i<n;i++){ float dw=err*st[i]; w[i]=w[i]+dw;
     int nn=s[i]->n; float r=rateT[nn]; float d=(b?65535.0f:0.0f)-(float)s[i]->p; float u=d*r; int q=(int)((float)s[i]->p+u); s[i]->p=clampi(q,32,65503); if(nn<LIMIT)s[i]->n=nn+1;}
   return b;}

@@ -65,15 +65,17 @@ static void try_inter(Codec*C,Info*I,int x,int y,int w,int h,Best*b){
     if(d+lam*r<b->j){store(C->cur,0,x,y,w,h,A,64);store(C->cur,1,x/2,y/2,w/2,h/2,B,32);store(C->cur,2,x/2,y/2,w/2,h/2,D,32);keep(C,&K,x,y,w,h,d+lam*r,b);}}
   I->skip=0;clrL(C,x,y,w,h);int uv=0,nz;
   for(int k=1;k<3;k++){code_plane(C,I,k,x,y,w/2,h/2,P[k],32,S[k]+y/2*(W/2)+x/2,W/2,(x&63)/2,(y&63)/2,C->stepc,&nz);uv|=nz<<(k-1);}
-  for(int t=0;t<=(w>=16&&h>=16);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;for(int j=0;j<h;j++)memset(C->L[0]+((y&63)+j)*SB+(x&63),0,w*2);
+  for(int t=0;t<=(w>=TXMIN&&h>=TXMIN);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;for(int j=0;j<h;j++)memset(C->L[0]+((y&63)+j)*SB+(x&63),0,w*2);
     for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;code_plane(C,I,0,x,y,tw,th,A+oy*64+ox,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;}
     I->cbf=cb|uv<<4;if(!cb&&t)continue;if(!I->cbf&&I->merge)continue;
     float r=bits_leaf(C,I,x,y,w,h);if(lam*r>=b->j)continue;leaf_recon(C,I,x,y,w,h);keep(C,I,x,y,w,h,dist_leaf(C,x,y,w,h)+lam*r,b);}}
 static void try_intra(Codec*C,Info*I,int x,int y,int w,int h,Best*b,int cms){ // imode chosen
   int L[132],T[132],A[4096],Q[1024],nz;I->intra=1;I->skip=I->merge=0;I->m.ref[0]=I->m.ref[1]=-1;
-  intra_ref(C,0,x,y,w,h,L,T);intra_pred(I->imode,w,h,L,T,A,64,1);
-  for(int t=0;t<=(w>=16&&h>=16);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;clrL(C,x,y,w,h);
-    for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;code_plane(C,I,0,x,y,tw,th,A+oy*64+ox,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;}
+  for(int t=0;t<=(w>=TXMIN&&h>=TXMIN);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;clrL(C,x,y,w,h);C->bx=x;C->by=y;C->bw=w;C->bh=h;
+    for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;C->sub=t?i:-1;intra_ref(C,0,x+ox,y+oy,tw,th,L,T);intra_pred(I->imode,tw,th,L,T,A,64,1);
+      code_plane(C,I,0,x,y,tw,th,A,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;
+      if(t){if(nz)add_resid(C->L[0]+((y&63)+oy)*SB+(x&63)+ox,tw,th,C->step,A,64);store(C->cur,0,x+ox,y+oy,tw,th,A,64);}}
+    C->sub=-1;
     if(t&&!cb)continue;
     I->cbf=cb;I->cmode=3;leaf_recon(C,I,x,y,w,h); // luma must be final before chroma-from-luma
     for(int c=0;c<3;c++){int cm=c==0?3:c==1?1:0;if(!(cms>>c&1))continue;int uv=0;
@@ -254,6 +256,8 @@ int main(int ac_,char**v){
     if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
     if(K("qoff")){int k=0;for(char*p=strtok(e+1,",");p&&k<8;p=strtok(0,","))QOFF[k++]=atoi(p);}}
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
+  if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}
+  char*dump=getenv("MURK_DUMP");if(dump)CNT=calloc((size_t)NEL*NC*CSZ*2,4);
   init_all();size_t fs=(size_t)W*H*3/2;srcb=malloc(fs*N);FILE*f=fopen(v[1],"rb");if(!f||fread(srcb,1,fs*N,f)!=fs*N){fprintf(stderr,"cannot read input\n");return 1;}fclose(f);
   for(int i=0;i<3;i++)S[i]=malloc((size_t)W*H*2);Codec*C=codec_new();
   uint8_t hd[10]={'M','R','K',1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);
@@ -270,4 +274,5 @@ int main(int ac_,char**v){
     if(!nodb)deblock(C);int m=0;Alf a;memset(&a,0,sizeof a);if(!noalf)alf_choose(C,&m,&a);alf_syntax(C,&m,&a);alf_apply(C,m,&a);frame_end(C);
     if(verbose){double e=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int d=C->cur->p[0][y*C->cur->st[0]+x]-S[0][y*W+x];e+=d*d;}fprintf(stderr,"poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n",s[i].poc,s[i].layer,C->qp,C->c.pos-p0,10*log10(1023.0*1023*W*H/e),m,(double)(clock()-t0)/CLOCKS_PER_SEC);}
     if(rec){uint8_t*o=out+s[i].poc*fs;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}
+  if(dump){f=fopen(dump,"wb");fwrite(CNT,4,(size_t)NEL*NC*CSZ*2,f);fwrite(C->c.w,4,(size_t)NEL*NSEL*NC,f);fclose(f);}
   enc_end(&C->c);f=fopen(v[6],"wb");fwrite(C->c.buf,1,C->c.pos,f);fclose(f);if(rec){f=fopen(rec,"wb");fwrite(out,1,fs*N,f);fclose(f);}return 0;}
