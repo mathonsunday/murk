@@ -1,6 +1,8 @@
 #include "format.h"
 #include "snow.h"
 #include <time.h>
+#include <sys/wait.h>
+#include <unistd.h>
 // ---------- settings (encoder only; none of these change the format) ----------
 static float LAMK=0.42f; static int QOFF[8]={-1,1,2,3,4,5,6,6}; static int IQ=-2; static int CQ=0; static float ML=1.0f;static int NMR=3; static float MCUT=1.25f; static int noalf,nodb,nobt,FAST;
 static float lam,slam; static uint8_t*srcb; static pel*S[3]; // source as 10-bit
@@ -12,7 +14,7 @@ static void restore(Codec*C,int x,int y,int w,int h,const Save*s){const pel*o=s-
     int16_t*L=C->L[pl]+((y&63)>>k)*SB+((x&63)>>k);const int16_t*M=s->l[pl];for(int j=0;j<h>>k;j++)memcpy(L+j*SB,M+j*(w>>k),(w>>k)*2);}
   for(int j=0;j<h>>3;j++)memcpy(G(C,x,y+j*8),s->g+j*8,(w>>3)*sizeof(Info));C->h=s->h;}
 #include "snowfit.h"
-static int SNOW=1;static Speck*SP_;static int NSP;static int*SD;
+static int SNOW=2; /* 0 off, 1 on, 2 try both and keep the better file */static Speck*SP_;static int NSP;static int*SD;
 static float now_bits(Codec*C){return C->c.bits;}
 
 // ---------- quantisation: walk the scan in coding order, choosing each level by cost ----------
@@ -252,6 +254,18 @@ static void importance(Sch*s,int k){int w=W/16,h=H/16,n=w*h;IMP=calloc(N,sizeof*
       free(m0);free(m1);}
     for(int b=0;b<n;b++)IMP[t][b]=log2f((IMP[t][b]+ic[b])/ic[b]);}
   free(ic);}
+// squared error (10-bit steps, as in the block coder) of a decoded file, plus its size, in one cost
+static double file_cost(const char*in,const char*rec,const char*mk,int bq){
+  FILE*a=fopen(in,"rb"),*b=fopen(rec,"rb"),*m=fopen(mk,"rb");if(!a||!b||!m)return 1e300;size_t n=(size_t)W*H*3/2;uint8_t*p=malloc(n),*q=malloc(n);double d=0;
+  for(int t=0;t<N;t++){if(fread(p,1,n,a)!=n||fread(q,1,n,b)!=n){d=1e300;break;}for(size_t i=0;i<n;i++){int z=p[i]-q[i];d+=16*z*z;}}
+  fseek(m,0,2);double bits=8.0*ftell(m);fclose(a);fclose(b);fclose(m);free(p);free(q);float s=qstep(bq+6);return d/(LAMK*s*s*.26f)+bits;}
+static int try_both(int n,char**v,const char*rec,int bq,int verbose){
+  char f[2][2][4096];pid_t pid[2];for(int k=0;k<2;k++){snprintf(f[k][0],4096,"%s.try%d",v[6],k);snprintf(f[k][1],4096,"%s.rec%d",v[6],k);
+    if(!(pid[k]=fork())){char**a=calloc(n+4,sizeof*a);int c=0;for(int i=0;i<n;i++)if(i<7||(strchr(v[i],'=')&&strncmp(v[i],"snow=",5)))a[c++]=i==6?f[k][0]:v[i];a[c++]=f[k][1];a[c++]=k?"snow=1":"snow=0";execvp(v[0],a);_exit(127);}}
+  int bad=0;for(int k=0;k<2;k++){int st=1;if(pid[k]<0||waitpid(pid[k],&st,0)<0||st)bad=1;}
+  int best=0;if(!bad){double c0=file_cost(v[1],f[0][1],f[0][0],bq),c1=file_cost(v[1],f[1][1],f[1][0],bq);best=c1<c0;if(verbose)fprintf(stderr,"snow layer: %s\n",best?"kept":"not worth it here");
+    if(rename(f[best][0],v[6])||(rec&&rename(f[best][1],rec)))bad=1;}
+  for(int k=0;k<2;k++)for(int i=0;i<2;i++)unlink(f[k][i]);return bad;}
 int main(int ac_,char**v){
   if(ac_<7){fprintf(stderr,"murkenc in.yuv W H frames qp out.murk [recon.yuv] [key=value ...]\n");return 2;}
   W=atoi(v[2]);H=atoi(v[3]);N=atoi(v[4]);int bq=atoi(v[5]);char*rec=0;int verbose=0;
@@ -262,6 +276,7 @@ int main(int ac_,char**v){
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
   if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}
   char*dump=getenv("MURK_DUMP");if(dump)CNT=calloc((size_t)NEL*NC*CSZ*2,4);
+  if(SNOW==2)return try_both(ac_,v,rec,bq,verbose);
   init_all();size_t fs=(size_t)W*H*3/2;srcb=malloc(fs*N);FILE*f=fopen(v[1],"rb");if(!f||fread(srcb,1,fs*N,f)!=fs*N){fprintf(stderr,"cannot read input\n");return 1;}fclose(f);
   for(int i=0;i<3;i++)S[i]=malloc((size_t)W*H*2);Codec*C=codec_new();
   uint8_t hd[10]={'M','R','K',SNOW?2:1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);

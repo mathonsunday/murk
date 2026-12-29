@@ -44,3 +44,11 @@ Water noise is reported but not counted, because random noise cannot be predicte
 - redhead-larvacean's "particles" are mostly the animal's own mucus house. Without that clip the best case is 15.1%.
 - The "upper figure" column in `study_report.py` is not meaningful (it exceeds 100%) and is not used.
 - One quality level (CRF 40) and one encoder were tested. The sensitivity and track measurements were added after seeing the result.
+
+---
+
+# Afterwards: the layer was built
+
+**This study's best case was wrong.** It put the most a particle layer could save on `occ` at 32%. The real layer saved 58% there, measured at equal quality.
+
+The study compared file sizes at one quality setting. It didn't count the quality lost when AV1 smears or drops specks, so it missed half of the benefit. The full results are in [README.md](README.md).
