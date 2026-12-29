@@ -9,7 +9,6 @@ Deep-sea video is unusual: a dark, hazy background, one animal, and thousands of
 **As a product: no, on this evidence.**
 
 - murk needs 27% more bits than the best AV1 encoder tested, on clips it was never tuned on.
-- Matching AV1 wouldn't be enough. AV1 already plays in browsers and has hardware decoders; a new format would need a large saving to be worth supporting.
 - The most optimistic estimate for special handling of particles and haze was a 16% saving, on open-water clips only. Slightly less generous assumptions bring it under 10%.
 
 **As a technical question: still open.** murk is a general-purpose codec tested on underwater video. Nothing in the format is specific to water yet, so these results don't show what a truly underwater design could do.
