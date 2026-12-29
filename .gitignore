@@ -2,3 +2,5 @@ work/
 build/
 __pycache__/
 build*/
+demo/*.yuv
+demo/*.murk
