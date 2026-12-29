@@ -57,7 +57,7 @@ Every number in the results section comes from one command, `python3 tools/relea
 1. Refuses to start unless the code is committed, a second memory-checked build decodes to the same picture, and all 16 deliberately planted bugs are caught.
 2. Freezes that commit. The commit's hash decides which clips are drawn from [the pool](release/pool.json), as set out in [the plan](release/plan.json).
 3. Downloads the drawn clips. This is the first time they are on the machine.
-4. Encodes, decodes, scores, and writes the results section, including the verdicts.
+4. Encodes, decodes, scores (adding quality settings for a clip whose quality ranges miss each other), and writes the results section, including the verdicts.
 
 Drawn clips are then used up: they can be studied and tuned on, but never tested on again. A changed codec gets a new round with new clips. A git hook rejects results that differ from the recorded ones, measured numbers elsewhere in this file, and any codec on `main` that hasn't been through a round. The [ledger](release/ledger.jsonl) lists every round.
 

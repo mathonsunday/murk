@@ -102,17 +102,31 @@ def prepare(L,rnd,plan,pool):
             keep.append(dict(c,**m)); k+=1
         need(k==n,f'not enough usable clips in "{g}"')
     return keep,rep
-def encode(b,plan,ids):
+def encode(b,plan,ids,extra=()):
+    """Every codec at the planned settings; or, given extra (clip, setting) pairs, only murk with and without the layer at those."""
     import run as murk,anchor
     d=f'{ROOT}/work/release/scores'; os.makedirs(d,exist_ok=True)
     key=sha((b+json.dumps(plan,sort_keys=True)).encode())[:12]
     jobs=[('murk',i,q) for i in ids for q in plan['murk_q']]+[('off',i,q) for i in ids for q in plan['murk_q']]+[(c,i,q) for c in plan['compare'] for i in ids for q in plan['crf']]
+    if extra: jobs=[(c,i,q) for i,q in extra for c in('murk','off')]
     def one(j):
         c,i,q=j; f=f'{d}/{key}_{c}_{i}_{q}.json'
         if os.path.exists(f): return json.load(open(f))
         s=murk.one((b,c,i,q,['snow=0'] if c=='off' else [])) if c in('murk','off') else anchor.run((c,i,q))
         json.dump(s,open(f+'.t','w')); os.replace(f+'.t',f); print('.',end='',flush=True); return s
     with ThreadPoolExecutor(plan['jobs']) as ex: return list(ex.map(one,jobs))
+def short(S,plan,ids):
+    """Clips where the two quality ranges overlap too little to compare. Looks at whether a comparison exists, never at who is ahead."""
+    import numpy as np,bd
+    return [i for i in ids if any(not np.isfinite(bd.table([s for s in S if s['clip']==i],*x)[i]).all() for x in plan['claims'].values())]
+def measure(b,plan,ids):
+    """Fixed settings cannot suit every clip. Where the ranges miss each other, add a murk setting at each end and look again."""
+    S=encode(b,plan,ids); step=plan['murk_q'][1]-plan['murk_q'][0]
+    for k in range(1,plan['widen']+1):
+        bad=short(S,plan,ids)
+        if not bad: break
+        S+=encode(b,plan,ids,[(i,q) for i in bad for q in(plan['murk_q'][0]-k*step,plan['murk_q'][-1]+k*step)])
+    return S
 def summarise(S,plan,keep):
     import numpy as np,bd
     out={}; g={c['id']:c['group'] for c in keep}
@@ -130,7 +144,7 @@ def run():
     # everything below uses the frozen version of the plan, pool, tools and codec, even after an interruption
     need(not git('diff','--name-only',o['commit'],'--','src','tools','release/plan.json','release/pool.json'),'the code, tools, plan or pool changed after the freeze: restore them, or "abandon" this round')
     plan,pool=load('plan.json'),load('pool.json'); keep,rep=prepare(L,o,plan,pool); b=bins(o['commit'])
-    S=encode(b,plan,[c['id'] for c in keep]); s=summarise(S,plan,keep); f=f"release/round-{o['round']}.json"
+    S=measure(b,plan,[c['id'] for c in keep]); s=summarise(S,plan,keep); f=f"release/round-{o['round']}.json"
     json.dump(dict(round=o['round'],commit=o['commit'],codec=o['codec'],plan=plan,clips=keep,replaced=rep,summary=s,scores=S),open(f'{ROOT}/{f}','w'),indent=1)
     append(dict(event='result',round=o['round'],commit=o['commit'],codec=o['codec'],clips=sorted({c['id'] for c in keep}|{r['id'] for r in rep}),file=f,sha=filesha(f'{ROOT}/{f}'))); write()
     git('add','release','README.md'); git('commit','-q','-m',f"Round {o['round']}: result"); print(f"\nround {o['round']} published")

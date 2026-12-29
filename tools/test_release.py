@@ -8,7 +8,7 @@ for f in os.listdir(T+'/release'): os.remove(f'{T}/release/{f}')
 B='<!-- results: written by tools/release.py, do not edit -->'; E='<!-- end of results -->'
 open(T+'/README.md','w').write(f'# test\n{B}\n\n{E}\n'); open(T+'/.gitignore','w').write('work/\n__pycache__/\n')
 pool=[dict(id=f'c{i}',group='ab'[i%2],title=f't{i}',page='p',url=f'u{i}',sha1=hashlib.sha1(f'u{i}'.encode()).hexdigest()) for i in range(8)]
-plan=dict(groups=dict(a=2,b=2),murk_q=[1,2,3,4],crf=[1,2,3,4],compare=['x'],jobs=2,claims={'layer':['off','murk'],'vs x':['x','murk']},tested='Fake.')
+plan=dict(groups=dict(a=2,b=2),murk_q=[1,2,3,4],widen=3,crf=[1,2,3,4],compare=['x'],jobs=2,claims={'layer':['off','murk'],'vs x':['x','murk']},tested='Fake.')
 json.dump(pool,open(T+'/release/pool.json','w')); json.dump(plan,open(T+'/release/plan.json','w')); open(T+'/release/ledger.jsonl','w').write(json.dumps(dict(event='used',clips=['c0'],prev=''))+'\n')
 r('git','init','-q','-b','dev'); r('git','config','user.email','t@example.com'); r('git','config','user.name','t'); r('git','add','.'); r('git','commit','-qm','start'); r('git','config','core.hooksPath','.githooks')
 os.environ['PYTHON']=sys.executable
@@ -24,7 +24,10 @@ def prep(i,p):
     if i in BAD: raise clips.NoShot('no uncut shot')
     return dict(yuv=i)
 clips.prep=prep; G=[.8]
-X.encode=lambda b,p,ids:[dict(codec=c,clip=i,q=q,bytes=1000*2**q*(G[0] if c=='murk' else 1),y=30+3*q,yuv=30+3*q,ssim=1-10**-(1+q/5)) for c in('murk','off','x') for i in ids for q in(1,2,3,4)]
+SHORT=set(); LOW=[0]   # clips where murk's settings reach only the lower part of the other codec's range
+def score(c,i,q):
+    u=q if c=='x' or i not in SHORT else 5-q-LOW[0]; return dict(codec=c,clip=i,q=q,bytes=1000*2**u*(G[0] if c=='murk' else 1),y=30+3*u,yuv=30+3*u,ssim=1-10**-(1+u/5))
+X.encode=lambda b,p,ids,extra=():[score(c,i,q) for i,q in extra for c in('murk','off')] or [score(c,i,q) for c in('murk','off','x') for i in ids for q in(1,2,3,4)]
 ok=0
 def refused(what,f,why):
     global ok
@@ -50,6 +53,8 @@ refused('starting a new draw while one is open',X.preflight,'round is open')
 X.encode=enc; BAD.add(sorted(first)[0]); X.run(); BAD.clear(); L=X.ledger(); res=L[-1]
 assert 'c0' not in seen,'a used clip was drawn'; assert first<set(res['clips']) and len(res['clips'])==5,res; ok+=1; print('works: interrupted round resumed; unusable clip replaced and still used up')
 t=open(T+'/README.md').read(); assert '**Better**' in t and '-20%' in t; X.verify(); ok+=1; print('works: README written from the result')
+SHORT.add('c1'); LOW[0]=2; S=X.encode('',plan,['c1','c2']); assert X.short(S,plan,['c1','c2'])==['c1']; M=X.measure('',plan,['c1','c2']); assert not X.short(M,plan,['c1','c2']) and {s['q'] for s in M if s['clip']=='c2'}=={1,2,3,4}; ok+=1; print('works: settings added only for the clip that needs them')
+LOW[0]=40; refused('publishing a comparison that does not exist',lambda:X.summarise(X.measure('',plan,['c1']),dict(plan,groups=dict(a=1)),[dict(id='c1',group='a')]),'do not overlap'); SHORT.clear()
 # misreporting
 edit('README.md','-20%','-35%'); refused('editing a published number',lambda:r('git','commit','-qam','x'),'differ from the recorded'); undo()
 edit('README.md','# test','# test\nSaves 35% on the best clip.'); refused('quoting a number outside the results',lambda:r('git','commit','-qam','x'),'outside the results'); undo()

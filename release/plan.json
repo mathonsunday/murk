@@ -8,6 +8,7 @@
  },
  "compare": ["aom10", "svt8"],
  "murk_q": [16, 21, 26, 31, 36],
+ "widen": 3,
  "crf": [24, 32, 40, 48, 56],
  "jobs": 5,
  "tested": "12 clips from Wikimedia Commons, 8 deep sea and 4 shallow sea, each 97 frames scaled to 960x512. AV1 encoders: libaom 10-bit at cpu-used 2 and SVT-AV1 8-bit at preset 2. murk ran with its default settings. Every file was decoded by the separate decoder and matched the encoder's picture exactly."
