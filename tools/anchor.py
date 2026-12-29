@@ -23,6 +23,7 @@ CFG={
  'svt8': (['-c:v','libsvtav1','-preset','2','-svtav1-params','tune=1:keyint=-1:lp=2'],'yuv420p','obu',[24,32,40,48,56]),
  'svt10':(['-c:v','libsvtav1','-preset','2','-svtav1-params','tune=1:keyint=-1:lp=2'],'yuv420p10le','obu',[24,32,40,48,56]),
  'aom10':(['-c:v','libaom-av1','-cpu-used','2','-b:v','0','-lag-in-frames','48','-g','9999','-threads','2','-tune','psnr'],'yuv420p10le','obu',[24,32,40,48,56]),
+ 'aom8': (['-c:v','libaom-av1','-cpu-used','2','-b:v','0','-lag-in-frames','48','-g','9999','-threads','2','-tune','psnr'],'yuv420p','obu',[24,32,40,48,56]),
  'x265': (['-c:v','libx265','-preset','veryslow','-tune','psnr','-x265-params','keyint=9999:log-level=0'],'yuv420p10le','hevc',[22,26,30,34,38]),
 }
 def run(a):

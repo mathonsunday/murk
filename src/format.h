@@ -14,6 +14,9 @@ static Codec*codec_new(void){Codec*C=calloc(1,sizeof*C);C->g=calloc(GW*GH,sizeof
 static void setg(Codec*C,int x,int y,int w,int h,const Info*v){for(int j=y;j<y+h;j+=8){Info*p=G(C,x,j);for(int i=0;i<w;i+=8)p[i>>3]=*v;}}
 static void cleardone(Codec*C,int x,int y,int w,int h){for(int j=y;j<y+h;j+=8){Info*p=G(C,x,j);for(int i=0;i<w;i+=8)p[i>>3].done=0;}}
 
+#ifndef OBMC
+#define OBMC 0
+#endif
 #ifndef TXMIN
 #define TXMIN 8
 #endif
@@ -144,6 +147,19 @@ static void pred_inter(Codec*C,const Mot*m,int x,int y,int w,int h,int*P[3],int 
     if(m->ref[1]>=0){chroma_mc(C,m->ref[1],m->mv[1],pl,x/2,y/2,w/2,h/2,b);for(int j=0;j<h/2;j++)for(int i=0;i<w/2;i++)o[j*32+i]=clip10((a[j*32+i]+b[j*32+i]+16)>>5);}
     else for(int j=0;j<h/2;j++)for(int i=0;i<w/2;i++)o[j*32+i]=clip10((a[j*32+i]+8)>>4);}}
 
+// blend the first rows and columns with what the neighbours' motion would predict
+static const int OW[4]={16,8,4,2}; // of 64
+static void obmc_seg(Codec*C,const Mot*m,int x,int y,int w,int h,int*P[3],int ox,int oy,int top){
+  int A[4096],B[1024],D[1024],*Q[3]={A,B,D};pred_inter(C,m,x,y,w,h,Q,3);
+  for(int pl=0;pl<3;pl++){int k=pl>0,s=k?32:64,n=4>>k,ww=w>>k,hh=h>>k;int*p=P[pl]+(oy>>k)*s+(ox>>k);
+    for(int j=0;j<(top?n:hh);j++)for(int i=0;i<(top?ww:n);i++){int g=OW[(top?j:i)<<k];p[j*s+i]=(p[j*s+i]*(64-g)+Q[pl][j*s+i]*g+32)>>6;}}}
+static void pred_full(Codec*C,const Mot*m,int x,int y,int w,int h,int*P[3]){
+  pred_inter(C,m,x,y,w,h,P,3);if(!OBMC)return;
+  for(int t=1;t>=0;t--)for(int i=0;i<(t?w:h);){Info*I=t?nb(C,x+i,y-1):nb(C,x-1,y+i);int n=8;
+    while(i+n<(t?w:h)){Info*J=t?nb(C,x+i+n,y-1):nb(C,x-1,y+i+n);if(!J->done||J->intra||!I->done||I->intra||!mot_eq(&I->m,&J->m))break;n+=8;}
+    if(I->done&&!I->intra&&!mot_eq(&I->m,m)){Mot q=I->m;for(int k=0;k<2;k++)if(q.ref[k]>=0)mvclip(q.mv[k],t?x+i:x,t?y:y+i,t?n:8,t?8:n);obmc_seg(C,&q,t?x+i:x,t?y:y+i,t?n:8,t?8:n,P,t?i:0,t?0:i,t);}
+    i+=n;}}
+
 // ---------- intra prediction ----------
 static const int ANG[35]={0,0,32,26,21,17,13,9,5,2,0,-2,-5,-9,-13,-17,-21,-26,-32,-26,-21,-17,-13,-9,-5,-2,0,2,5,9,13,17,21,26,32};
 // ref arrays: L[0]=corner, L[1..]=left going down; T[0]=corner, T[1..]=top going right
@@ -187,7 +203,7 @@ static void add_resid(const int16_t*l,int w,int h,float step,int*P,int ps){
 static void store(Pic*f,int pl,int x,int y,int w,int h,const int*P,int ps){pel*d=f->p[pl]+y*f->st[pl]+x;for(int j=0;j<h;j++)for(int i=0;i<w;i++)d[j*f->st[pl]+i]=P[j*ps+i];}
 static void leaf_recon(Codec*C,Info*I,int x,int y,int w,int h){
   int A[64*64],B[32*32],D[32*32],*P[3]={A,B,D};int sx=x&63,sy=y&63,tw=w>>I->txs,th=h>>I->txs,nt=I->txs?4:1;
-  if(!I->intra){pred_inter(C,&I->m,x,y,w,h,P,3);
+  if(!I->intra){pred_full(C,&I->m,x,y,w,h,P);
     for(int i=0;i<nt;i++)if(I->cbf>>i&1)add_resid(C->L[0]+(sy+(i>>1)*th)*SB+sx+(i&1)*tw,tw,th,C->step,A+(i>>1)*th*64+(i&1)*tw,64);
     store(C->cur,0,x,y,w,h,A,64);}
   else {int L[132],T[132];C->bx=x;C->by=y;C->bw=w;C->bh=h;

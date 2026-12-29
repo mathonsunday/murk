@@ -59,7 +59,7 @@ typedef struct {float j;Info I;Save s;} Best;
 static void keep(Codec*C,Info*I,int x,int y,int w,int h,float j,Best*b){if(j<b->j){b->j=j;b->I=*I;save(C,x,y,w,h,&b->s);}}
 // inter block with motion already chosen; tries skip (if merge), no split and split transforms
 static void try_inter(Codec*C,Info*I,int x,int y,int w,int h,Best*b){
-  int A[4096],B[1024],D[1024],*P[3]={A,B,D};pred_inter(C,&I->m,x,y,w,h,P,3);
+  int A[4096],B[1024],D[1024],*P[3]={A,B,D};pred_full(C,&I->m,x,y,w,h,P);
   if(I->merge){Info K=*I;K.skip=1;K.cbf=0;K.txs=0;clrL(C,x,y,w,h);float r=bits_leaf(C,&K,x,y,w,h);
     float d=sse(A,64,S[0]+y*W+x,W,w,h)+sse(B,32,S[1]+y/2*(W/2)+x/2,W/2,w/2,h/2)+sse(D,32,S[2]+y/2*(W/2)+x/2,W/2,w/2,h/2);
     if(d+lam*r<b->j){store(C->cur,0,x,y,w,h,A,64);store(C->cur,1,x/2,y/2,w/2,h/2,B,32);store(C->cur,2,x/2,y/2,w/2,h/2,D,32);keep(C,&K,x,y,w,h,d+lam*r,b);}}
