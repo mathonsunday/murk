@@ -1,4 +1,5 @@
 #include "format.h"
+#include "snow.h"
 #include <time.h>
 // ---------- settings (encoder only; none of these change the format) ----------
 static float LAMK=0.42f; static int QOFF[8]={-1,1,2,3,4,5,6,6}; static int IQ=-2; static int CQ=0; static float ML=1.0f;static int NMR=3; static float MCUT=1.25f; static int noalf,nodb,nobt,FAST;
@@ -10,6 +11,8 @@ static void save(Codec*C,int x,int y,int w,int h,Save*s){pel*o=s->p;for(int pl=0
 static void restore(Codec*C,int x,int y,int w,int h,const Save*s){const pel*o=s->p;for(int pl=0;pl<3;pl++){int k=pl>0,st=C->cur->st[pl];pel*p=C->cur->p[pl]+(y>>k)*st+(x>>k);for(int j=0;j<h>>k;j++,o+=w>>k)memcpy(p+j*st,o,(w>>k)*2);
     int16_t*L=C->L[pl]+((y&63)>>k)*SB+((x&63)>>k);const int16_t*M=s->l[pl];for(int j=0;j<h>>k;j++)memcpy(L+j*SB,M+j*(w>>k),(w>>k)*2);}
   for(int j=0;j<h>>3;j++)memcpy(G(C,x,y+j*8),s->g+j*8,(w>>3)*sizeof(Info));C->h=s->h;}
+#include "snowfit.h"
+static int SNOW=0;static Speck*SP_;static int NSP;static int*SD;
 static float now_bits(Codec*C){return C->c.bits;}
 
 // ---------- quantisation: walk the scan in coding order, choosing each level by cost ----------
@@ -209,7 +212,8 @@ static void alf_choose(Codec*C,int*mode,Alf*out){
 static float TF=1.0f,TPL=0.0f; static Pic**SP;static long spclock,*SU; 
 static Pic*srcpic(int t){SU[t]=++spclock;if(SP[t])return SP[t];
   int n=0,old=-1;for(int i=0;i<N;i++)if(SP[i]){n++;if(old<0||SU[i]<SU[old])old=i;} if(n>=12){pic_free(SP[old]);SP[old]=0;}
-  Pic*f=pic_new();f->poc=t;uint8_t*q=srcb+(size_t)t*W*H*3/2;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)f->p[pl][y*f->st[pl]+x]=*q++<<2;}extend(f);return SP[t]=f;}
+  Pic*f=pic_new();f->poc=t;uint8_t*q=srcb+(size_t)t*W*H*3/2;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)f->p[pl][y*f->st[pl]+x]=*q++<<2;}
+  if(SNOW)for(int y=0;y<H;y++)for(int x=0;x<W;x++)f->p[0][y*f->st[0]+x]=clip10(RY[((size_t)t*H+y)*W+x]);extend(f);return SP[t]=f;}
 static inline const pel*sph(Pic*f,int mx,int my,int x,int y){return f->ph[(my&3)*4+(mx&3)]+(y+(my>>2))*f->st[0]+x+(mx>>2);}
 static int bsad(Pic*a,Pic*b,int x,int y,int n,int mx,int my,int lim){ // a: current, b: reference
   int X=x+(mx>>2),Y=y+(my>>2);if(X<-n-40||Y<-n-40||X>W+40||Y>H+40)return 1<<30;const pel*p=a->p[0]+y*a->st[0]+x,*q=sph(b,mx,my,x,y);int s=a->st[0],t=0;
@@ -253,17 +257,20 @@ int main(int ac_,char**v){
   W=atoi(v[2]);H=atoi(v[3]);N=atoi(v[4]);int bq=atoi(v[5]);char*rec=0;int verbose=0;
   for(int i=7;i<ac_;i++){char*e=strchr(v[i],'=');if(!e){rec=v[i];continue;}double q=atof(e+1);
     #define K(s) !strncmp(v[i],s"=",strlen(s)+1)
-    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("nmr"))NMR=q;if(K("mcut"))MCUT=q;if(K("ml"))ML=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
+    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("snow"))SNOW=q;if(K("sna"))SNA=q;if(K("snt"))SNT=q;if(K("nmr"))NMR=q;if(K("mcut"))MCUT=q;if(K("ml"))ML=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
     if(K("qoff")){int k=0;for(char*p=strtok(e+1,",");p&&k<8;p=strtok(0,","))QOFF[k++]=atoi(p);}}
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
   if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}
   char*dump=getenv("MURK_DUMP");if(dump)CNT=calloc((size_t)NEL*NC*CSZ*2,4);
   init_all();size_t fs=(size_t)W*H*3/2;srcb=malloc(fs*N);FILE*f=fopen(v[1],"rb");if(!f||fread(srcb,1,fs*N,f)!=fs*N){fprintf(stderr,"cannot read input\n");return 1;}fclose(f);
   for(int i=0;i<3;i++)S[i]=malloc((size_t)W*H*2);Codec*C=codec_new();
-  uint8_t hd[10]={'M','R','K',1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);
+  uint8_t hd[10]={'M','R','K',SNOW?2:1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);
+  if(SNOW){snow_init();SNV=verbose;SD=malloc(sizeof(int)*W*H);RY=malloc((size_t)N*W*H*2);for(int t=0;t<N;t++)for(int i=0;i<W*H;i++)RY[(size_t)t*W*H+i]=srcb[t*fs+i]<<2;SP_=snow_fit(bq,&NSP);snow_syntax(&C->c,&SP_,NSP);
+    if(verbose)fprintf(stderr,"snow: %d specks, %zu bytes\n",NSP,C->c.pos-10);}
   uint8_t*out=rec?malloc(fs*N):0;Sch s[4096];int k=sched(s);
   SP=calloc(N,sizeof*SP);SU=calloc(N,sizeof*SU);if(TPL>0)importance(s,k);
   for(int i=0;i<k;i++){clock_t t0=clock();size_t p0=C->c.pos;frame_begin(C,&s[i]);uint8_t*q=srcb+s[i].poc*fs;for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int j=0;j<n;j++)S[pl][j]=q[j]<<2;q+=n;}
+    if(SNOW)for(int j=0;j<W*H;j++)S[0][j]=clip10(RY[(size_t)s[i].poc*W*H+j]);
     int off=C->intra_only?IQ:QOFF[MIN(s[i].layer,7)];off=MAX(off,-2)+2; num(&C->c,E_HDR,s[i].layer,off);set_qp(C,bq+off,CQ);
     lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=ML*sqrtf(lam);float fl=lam;pel*org[3];
     if(TF>0&&s[i].layer<=2){for(int pl=0;pl<3;pl++){size_t n=(size_t)((W*H)>>(pl?2:0))*2;org[pl]=malloc(n);memcpy(org[pl],S[pl],n);}tfilter(s[i].poc,C->qp,TF*(s[i].layer==0?1.5f:s[i].layer==1?0.95f:0.6f));}
@@ -273,6 +280,6 @@ int main(int ac_,char**v){
     lam=fl;slam=ML*sqrtf(lam);if(TF>0&&s[i].layer<=2)for(int pl=0;pl<3;pl++){memcpy(S[pl],org[pl],(size_t)((W*H)>>(pl?2:0))*2);free(org[pl]);}
     if(!nodb)deblock(C);int m=0;Alf a;memset(&a,0,sizeof a);if(!noalf)alf_choose(C,&m,&a);alf_syntax(C,&m,&a);alf_apply(C,m,&a);frame_end(C);
     if(verbose){double e=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int d=C->cur->p[0][y*C->cur->st[0]+x]-S[0][y*W+x];e+=d*d;}fprintf(stderr,"poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n",s[i].poc,s[i].layer,C->qp,C->c.pos-p0,10*log10(1023.0*1023*W*H/e),m,(double)(clock()-t0)/CLOCKS_PER_SEC);}
-    if(rec){uint8_t*o=out+s[i].poc*fs;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}
+    if(rec){uint8_t*o=out+s[i].poc*fs;if(SNOW)snow_frame(SP_,NSP,s[i].poc,SD);for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++){int z=C->cur->p[pl][y*C->cur->st[pl]+x];if(SNOW&&!pl)z=clip10(z+SD[y*W+x]);*o++=clampi((z+2)>>2,0,255);}}}}
   if(dump){f=fopen(dump,"wb");fwrite(CNT,4,(size_t)NEL*NC*CSZ*2,f);fwrite(C->c.w,4,(size_t)NEL*NSEL*NC,f);fclose(f);}
   enc_end(&C->c);f=fopen(v[6],"wb");fwrite(C->c.buf,1,C->c.pos,f);fclose(f);if(rec){f=fopen(rec,"wb");fwrite(out,1,fs*N,f);fclose(f);}return 0;}
