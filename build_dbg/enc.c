@@ -65,15 +65,17 @@ static void try_inter(Codec*C,Info*I,int x,int y,int w,int h,Best*b){
     if(d+lam*r<b->j){store(C->cur,0,x,y,w,h,A,64);store(C->cur,1,x/2,y/2,w/2,h/2,B,32);store(C->cur,2,x/2,y/2,w/2,h/2,D,32);keep(C,&K,x,y,w,h,d+lam*r,b);}}
   I->skip=0;clrL(C,x,y,w,h);int uv=0,nz;
   for(int k=1;k<3;k++){code_plane(C,I,k,x,y,w/2,h/2,P[k],32,S[k]+y/2*(W/2)+x/2,W/2,(x&63)/2,(y&63)/2,C->stepc,&nz);uv|=nz<<(k-1);}
-  for(int t=0;t<=(w>=16&&h>=16);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;for(int j=0;j<h;j++)memset(C->L[0]+((y&63)+j)*SB+(x&63),0,w*2);
+  for(int t=0;t<=(w>=TXMIN&&h>=TXMIN);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;for(int j=0;j<h;j++)memset(C->L[0]+((y&63)+j)*SB+(x&63),0,w*2);
     for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;code_plane(C,I,0,x,y,tw,th,A+oy*64+ox,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;}
     I->cbf=cb|uv<<4;if(!cb&&t)continue;if(!I->cbf&&I->merge)continue;
     float r=bits_leaf(C,I,x,y,w,h);if(lam*r>=b->j)continue;leaf_recon(C,I,x,y,w,h);keep(C,I,x,y,w,h,dist_leaf(C,x,y,w,h)+lam*r,b);}}
 static void try_intra(Codec*C,Info*I,int x,int y,int w,int h,Best*b,int cms){ // imode chosen
   int L[132],T[132],A[4096],Q[1024],nz;I->intra=1;I->skip=I->merge=0;I->m.ref[0]=I->m.ref[1]=-1;
-  intra_ref(C,0,x,y,w,h,L,T);intra_pred(I->imode,w,h,L,T,A,64,1);
-  for(int t=0;t<=(w>=16&&h>=16);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;clrL(C,x,y,w,h);
-    for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;code_plane(C,I,0,x,y,tw,th,A+oy*64+ox,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;}
+  for(int t=0;t<=(w>=TXMIN&&h>=TXMIN);t++){int tw=w>>t,th=h>>t,cb=0;I->txs=t;clrL(C,x,y,w,h);C->bx=x;C->by=y;C->bw=w;C->bh=h;
+    for(int i=0;i<(t?4:1);i++){int ox=(i&1)*tw,oy=(i>>1)*th;C->sub=t?i:-1;intra_ref(C,0,x+ox,y+oy,tw,th,L,T);intra_pred(I->imode,tw,th,L,T,A,64,1);
+      code_plane(C,I,0,x,y,tw,th,A,64,S[0]+(y+oy)*W+x+ox,W,(x&63)+ox,(y&63)+oy,C->step,&nz);cb|=nz<<i;
+      if(t){if(nz)add_resid(C->L[0]+((y&63)+oy)*SB+(x&63)+ox,tw,th,C->step,A,64);store(C->cur,0,x+ox,y+oy,tw,th,A,64);}}
+    C->sub=-1;
     if(t&&!cb)continue;
     I->cbf=cb;I->cmode=3;leaf_recon(C,I,x,y,w,h); // luma must be final before chroma-from-luma
     for(int c=0;c<3;c++){int cm=c==0?3:c==1?1:0;if(!(cms>>c&1))continue;int uv=0;
@@ -261,7 +263,7 @@ int main(int ac_,char**v){
   uint8_t hd[10]={'M','R','K',1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);
   uint8_t*out=rec?malloc(fs*N):0;Sch s[4096];int k=sched(s);
   SP=calloc(N,sizeof*SP);SU=calloc(N,sizeof*SU);if(TPL>0)importance(s,k);
-  for(int i=0;i<k;i++){clock_t t0=clock();size_t p0=C->c.pos;frame_begin(C,&s[i]);uint8_t*q=srcb+s[i].poc*fs;for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int j=0;j<n;j++)S[pl][j]=q[j]<<2;q+=n;}
+  for(int i=0;i<k;i++){clock_t t0=clock();size_t p0=C->c.pos;frame_begin(C,&s[i]);LAY=C->intra_only?7:s[i].layer;uint8_t*q=srcb+s[i].poc*fs;for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int j=0;j<n;j++)S[pl][j]=q[j]<<2;q+=n;}
     int off=C->intra_only?IQ:QOFF[MIN(s[i].layer,7)];off=MAX(off,-2)+2; num(&C->c,E_HDR,s[i].layer,off);set_qp(C,bq+off,CQ);
     lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=sqrtf(lam);float fl=lam;pel*org[3];
     if(TF>0&&s[i].layer<=2){for(int pl=0;pl<3;pl++){size_t n=(size_t)((W*H)>>(pl?2:0))*2;org[pl]=malloc(n);memcpy(org[pl],S[pl],n);}tfilter(s[i].poc,C->qp,TF*(s[i].layer==0?1.5f:s[i].layer==1?0.95f:0.6f));}
@@ -273,5 +275,5 @@ int main(int ac_,char**v){
     if(verbose){double e=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int d=C->cur->p[0][y*C->cur->st[0]+x]-S[0][y*W+x];e+=d*d;}fprintf(stderr,"poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n",s[i].poc,s[i].layer,C->qp,C->c.pos-p0,10*log10(1023.0*1023*W*H/e),m,(double)(clock()-t0)/CLOCKS_PER_SEC);}
     if(rec){uint8_t*o=out+s[i].poc*fs;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}
   if(dump){f=fopen(dump,"wb");fwrite(CNT,4,(size_t)NEL*NC*CSZ*2,f);fwrite(C->c.w,4,(size_t)NEL*NSEL*NC,f);fclose(f);}
-  const char*nm[]={"SPLIT","BT","SKIP","MIDX","INTRA","MERGE","BI","REF","MVZ","MVN","TXS","CBFY","CBFC","IMPM","IM","CM","LAST","SIG","G1","G2","REM","SIGC","G1C","ALFM","ALFSB","ALFC","ALFMAP","HDR"};for(int i=0;i<28;i++)if(ELN[i]){fprintf(stderr,"%-7s n %7ld bytes %7.0f  single ctx:",nm[i],ELN[i],ELB[i]/8);for(int j=0;j<6;j++)fprintf(stderr," %6.0f",ELC[i][j]/8);fprintf(stderr,"\n");}fprintf(stderr,"raw bytes %ld\n",RAWN/8);
+  const char*nm[]={"SPLIT","BT","SKIP","MIDX","INTRA","MERGE","BI","REF","MVZ","MVN","TXS","CBFY","CBFC","IMPM","IM","CM","LAST","SIG","G1","G2","REM","SIGC","G1C","ALFM","ALFSB","ALFC","ALFMAP","HDR"};fprintf(stderr,"layer   I       0      1      2      3      4      5\n");for(int i=0;i<=28;i++){fprintf(stderr,"%-7s",i<28?nm[i]:"raw");for(int l=-1;l<6;l++)fprintf(stderr,"%7.0f",i<28?ELB[l<0?7:l][i]/8:RAWN[l<0?7:l]/8.0);fprintf(stderr,"\n");}
   enc_end(&C->c);f=fopen(v[6],"wb");fwrite(C->c.buf,1,C->c.pos,f);fclose(f);if(rec){f=fopen(rec,"wb");fwrite(out,1,fs*N,f);fclose(f);}return 0;}

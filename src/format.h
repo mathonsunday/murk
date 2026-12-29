@@ -73,7 +73,13 @@ static void mvpred(Codec*C,const Mot*c,int n,int r,int16_t*mv){
 static void hist_add(Hist*h,const Mot*m){int k;for(k=0;k<h->n;k++)if(mot_eq(&h->m[k],m))break; if(k==h->n){if(h->n<6){h->n++;}else k=0;} for(;k<h->n-1;k++)h->m[k]=h->m[k+1]; h->m[h->n-1]=*m;}
 
 // ---------- block syntax ----------
-static int mvcomp(Coder*c,int v,int sz,int bi){int a=AB(v); if(!BIT(c,E_MVZ,0,a>0,sz,8+bi))return 0; a=1+num(c,E_MVN,bi,a-1); return raw(c,v<0)?-a:a;}
+static int spread(Codec*C,const Mot*c,int n,int r,const int16_t*p){ // how far the other candidates are from the prediction
+  int best=1<<20,seen=0;for(int i=0;i<n;i++)for(int k=0;k<2;k++)if(c[i].ref[k]==r){int d=AB(c[i].mv[k][0]-p[0])+AB(c[i].mv[k][1]-p[1]);if(!seen++)continue;if(d&&d<best)best=d;}
+  return seen<2?0:best==1<<20?1:best<3?2:best<7?3:best<15?4:best<40?5:6;}
+static int mvnum(Coder*c,int v,int cs,int cl,int co){int k=0,dec=c->mode==DEC,vk=dec?0:ilog2(v+1);
+  while(k<14&&BIT(c,E_MVN,MIN(k,7),vk>k,cs*15+k,cl*15+k,co*15+k,(cs*4+MIN(co,3))*15+k))k++;
+  int r=1;for(int i=k-1;i>=0;i--){int b=dec?0:((v+1)>>i)&1;b=i>=k-2?BIT(c,E_MVN,8+(k-1-i),b,512+k*4+(i==k-1?0:2+(r&1)),512+(cl*15+k)*4+(i==k-1?0:2+(r&1))):raw(c,b);r=r*2+b;}return r-1;}
+static int mvcomp(Coder*c,int v,int sz,int bi,int cs,int lay,int co){int a=AB(v);if(!BIT(c,E_MVZ,0,a>0,cs*8+co,sz+8*bi,lay*8+co,cs*8+lay))return 0;a=1+mvnum(c,a-1,cs,lay*2+bi,co);return raw(c,v<0)?-a:a;}
 static void leaf_code(Codec*C,Info*I,int x,int y,int w,int h){
   Coder*c=&C->c; int dec=c->mode==DEC; Info*a=nb(C,x-1,y+h-1),*b=nb(C,x+w-1,y-1);
   int sz=ilog2(w)+ilog2(h)-6, lay=MIN(C->layer,5); Mot cd[NMERGE]; int nc=0;
@@ -88,9 +94,9 @@ static void leaf_code(Codec*C,Info*I,int x,int y,int w,int h){
     if(!I->intra){
       if(I->merge){int m=dec?0:I->midx,i=0;while(i<NMERGE-1&&BIT(c,E_MIDX,0,m>i,i,i*8+sz+8,i*8+lay+64,i*2+I->skip+128))i++;I->midx=i;I->m=cd[i];}
       else {int nr=C->nr,bi=I->m.ref[1]>=0; if(nr>1)bi=BIT(c,E_BI,0,bi,sz,(a->m.ref[1]>=0)*3+(b->m.ref[1]>=0)+8*lay);else bi=0;
-        for(int k=0;k<=bi;k++){int r=dec?0:I->m.ref[k],i=0;while(i<nr-1&&BIT(c,E_REF,0,r>i,i*4+bi*2+k,i*32+lay*4+bi*2+k+16))i++;I->m.ref[k]=i;
+        for(int k=0;k<=bi;k++){int r=dec?0:I->m.ref[k],i=0;while(i<nr-1&&BIT(c,E_REF,0,r>i,i*4+bi*2+k,i*32+lay*4+bi*2+k+16,(i*8+(a->m.ref[0]==i||a->m.ref[1]==i)*2+(b->m.ref[0]==i||b->m.ref[1]==i))*4+bi*2+k+120))i++;I->m.ref[k]=i;
           int16_t p[2];mvpred(C,cd,nc,i,p);
-          for(int j=0;j<2;j++){int d=mvcomp(c,I->m.mv[k][j]-p[j],sz,bi);if(dec)I->m.mv[k][j]=clampi(p[j]+d,-32000,32000);}
+          int cs=spread(C,cd,nc,i,p),co=0;for(int j=0;j<2;j++){int d=mvcomp(c,I->m.mv[k][j]-p[j],sz,bi,cs,lay,co);co=!d?1:MIN(2+ilog2(AB(d)),7);if(dec)I->m.mv[k][j]=clampi(p[j]+d,-32000,32000);}
           if(dec)mvclip(I->m.mv[k],x,y,w,h);}
         if(!bi)I->m.ref[1]=-1;}}
   } else I->intra=1;

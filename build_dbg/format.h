@@ -5,15 +5,18 @@ typedef struct {int nf; uint8_t map[25]; int16_t c[25][12]; int con[2]; int16_t 
 typedef struct {Mot m[6];int n;} Hist;
 typedef struct {
   Coder c; Pic*dpb[256]; int nd; Pic*cur; Pic*ref[NREF]; int nr; int intra_only,layer,qp,cq; float step,stepc;
-  Info*g; int16_t L[3][SB*SB]; Hist h; uint8_t*ev,*eh; Alf alf[4]; int nalf; uint8_t*alfsb[3];
+  Info*g; int16_t L[3][SB*SB]; Hist h; uint8_t*ev,*eh; Alf alf[4]; int nalf; uint8_t*alfsb[3]; int bx,by,bw,bh,sub; // block being predicted piece by piece; sub<0 = whole
 } Codec;
 #define G(C,x,y) (&(C)->g[((y)>>3)*GW+((x)>>3)])
 static Info NONE;
 static inline Info*nb(Codec*C,int x,int y){ if(x<0||y<0||x>=W||y>=H)return &NONE; Info*i=G(C,x,y); return i->done?i:&NONE;}
-static Codec*codec_new(void){Codec*C=calloc(1,sizeof*C);C->g=calloc(GW*GH,sizeof(Info));C->ev=calloc(GW*GH,1);C->eh=calloc(GW*GH,1);for(int i=0;i<3;i++)C->alfsb[i]=calloc(GW*GH,1);coder_reset(&C->c);NONE.m.ref[0]=NONE.m.ref[1]=-1;return C;}
+static Codec*codec_new(void){Codec*C=calloc(1,sizeof*C);C->g=calloc(GW*GH,sizeof(Info));C->ev=calloc(GW*GH,1);C->eh=calloc(GW*GH,1);for(int i=0;i<3;i++)C->alfsb[i]=calloc(GW*GH,1);C->sub=-1;coder_reset(&C->c);NONE.m.ref[0]=NONE.m.ref[1]=-1;return C;}
 static void setg(Codec*C,int x,int y,int w,int h,const Info*v){for(int j=y;j<y+h;j+=8){Info*p=G(C,x,j);for(int i=0;i<w;i+=8)p[i>>3]=*v;}}
 static void cleardone(Codec*C,int x,int y,int w,int h){for(int j=y;j<y+h;j+=8){Info*p=G(C,x,j);for(int i=0;i<w;i+=8)p[i>>3].done=0;}}
 
+#ifndef TXMIN
+#define TXMIN 8
+#endif
 // ---------- coefficients ----------
 typedef struct {int sc,pl,inter,sz,nbc;} CC;
 static const uint8_t DQ[64]={0,1,2,2,3,3,3,4,4,4,4,4,5,5,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6,6,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7};
@@ -100,7 +103,7 @@ static void leaf_code(Codec*C,Info*I,int x,int y,int w,int h){
     I->imode=m;
     int cm=I->cmode; if(BIT(c,E_CM,0,cm!=3,0,1+sz))cm=BIT(c,E_CM,1,cm!=0,16,17+sz)?1:0;else cm=3; I->cmode=cm;}
   if(I->skip){I->cbf=0;I->txs=0;return;}
-  I->txs=(w>=16&&h>=16)?BIT(c,E_TXS,0,I->txs,sz+8*I->intra,lay*2+I->intra+16):0;
+  I->txs=(w>=TXMIN&&h>=TXMIN)?BIT(c,E_TXS,0,I->txs,sz+8*I->intra,lay*2+I->intra+16):0;
   int cbf=I->cbf,o=0,tw=w>>I->txs,th=h>>I->txs,nt=I->txs?4:1;
   int na=(a->cbf&15)!=0,nbb=(b->cbf&15)!=0,uv=(cbf>>4)&3;
   int cu=BIT(c,E_CBFC,0,uv&1,sz+8*I->intra,((a->cbf>>4)&1)+((b->cbf>>4)&1)+3*lay+16);
@@ -138,9 +141,12 @@ static void pred_inter(Codec*C,const Mot*m,int x,int y,int w,int h,int*P[3],int 
 // ---------- intra prediction ----------
 static const int ANG[35]={0,0,32,26,21,17,13,9,5,2,0,-2,-5,-9,-13,-17,-21,-26,-32,-26,-21,-17,-13,-9,-5,-2,0,2,5,9,13,17,21,26,32};
 // ref arrays: L[0]=corner, L[1..]=left going down; T[0]=corner, T[1..]=top going right
+static inline int avail(Codec*C,int x,int y){ // luma position already decoded?
+  if(C->sub>=0&&x>=C->bx&&y>=C->by&&x<C->bx+C->bw&&y<C->by+C->bh)return (y>=C->by+C->bh/2)*2+(x>=C->bx+C->bw/2)<C->sub;
+  return nb(C,x,y)->done;}
 static void intra_ref(Codec*C,int pl,int x,int y,int w,int h,int*L,int*T){ // x,y in plane units
-  int s=pl>0,st=C->cur->st[pl],u=8>>s; pel*p=C->cur->p[pl]+y*st+x; int nl=w+h,nt=w+h,have=0,v=512;
-  #define AV(px,py) (nb(C,(px)*(1<<s),(py)*(1<<s))->done)
+  int s=pl>0,st=C->cur->st[pl],u=4; pel*p=C->cur->p[pl]+y*st+x; int nl=w+h,nt=w+h,have=0,v=512;
+  #define AV(px,py) avail(C,(px)*(1<<s),(py)*(1<<s))
   uint8_t aL[132]={0},aT[132]={0};
   if(x>0)for(int j=0;j<nl;j+=u){if(!AV(x-1,y+j))break;for(int k=j;k<MIN(j+u,nl);k++){L[k+1]=p[k*st-1];aL[k+1]=1;have=1;}}
   if(y>0)for(int i=0;i<nt;i+=u){if(!AV(x+i,y-1))break;for(int k=i;k<MIN(i+u,nt);k++){T[k+1]=p[k-st];aT[k+1]=1;have=1;}}
@@ -178,9 +184,10 @@ static void leaf_recon(Codec*C,Info*I,int x,int y,int w,int h){
   if(!I->intra){pred_inter(C,&I->m,x,y,w,h,P,3);
     for(int i=0;i<nt;i++)if(I->cbf>>i&1)add_resid(C->L[0]+(sy+(i>>1)*th)*SB+sx+(i&1)*tw,tw,th,C->step,A+(i>>1)*th*64+(i&1)*tw,64);
     store(C->cur,0,x,y,w,h,A,64);}
-  else {int L[132],T[132];intra_ref(C,0,x,y,w,h,L,T);intra_pred(I->imode,w,h,L,T,A,64,1);
-    for(int i=0;i<nt;i++)if(I->cbf>>i&1)add_resid(C->L[0]+(sy+(i>>1)*th)*SB+sx+(i&1)*tw,tw,th,C->step,A+(i>>1)*th*64+(i&1)*tw,64);
-    store(C->cur,0,x,y,w,h,A,64);
+  else {int L[132],T[132];C->bx=x;C->by=y;C->bw=w;C->bh=h;
+    for(int i=0;i<nt;i++){int ox=(i&1)*tw,oy=(i>>1)*th;C->sub=I->txs?i:-1;intra_ref(C,0,x+ox,y+oy,tw,th,L,T);intra_pred(I->imode,tw,th,L,T,A,64,1);
+      if(I->cbf>>i&1)add_resid(C->L[0]+(sy+oy)*SB+sx+ox,tw,th,C->step,A,64);store(C->cur,0,x+ox,y+oy,tw,th,A,64);}
+    C->sub=-1;
     for(int k=1;k<3;k++){intra_ref(C,k,x/2,y/2,w/2,h/2,L,T);if(I->cmode==3)cfl(C,k,x/2,y/2,w/2,h/2,L,T,P[k]);else intra_pred(I->cmode==1?0:I->imode,w/2,h/2,L,T,P[k],32,0);}}
   for(int k=1;k<3;k++){if(I->cbf>>(3+k)&1)add_resid(C->L[k]+(sy/2)*SB+sx/2,w/2,h/2,C->stepc,P[k],32);store(C->cur,k,x/2,y/2,w/2,h/2,P[k],32);}}
 static void leaf_done(Codec*C,Info*I,int x,int y,int w,int h){I->done=1;setg(C,x,y,w,h,I);if(!I->intra)hist_add(&C->h,&I->m);}
@@ -212,7 +219,7 @@ static void deblock(Codec*C){Pic*f=C->cur;int st=f->st[0];
       if(bs==2&&!(dir?y&15:x&15))for(int pl=1;pl<3;pl++){int s=f->st[pl],A=dir?s:1,L=dir?1:s;pel*p=f->p[pl]+(y/2)*s+x/2;for(int l=0;l<4;l++,p+=L){int d=clampi((((p[0]-p[-A])*4)+p[-2*A]-p[A]+4)>>3,-tc,tc);p[-A]=clip10(p[-A]+d);p[0]=clip10(p[0]-d);}}}}}
 static void mark_edges(Codec*C,Info*I,int x,int y,int w,int h){int k=(y>>3)*GW+(x>>3);
   for(int j=0;j<h>>3;j++)for(int i=0;i<w>>3;i++)C->ev[k+j*GW+i]=C->eh[k+j*GW+i]=0;
-  if(I->txs){for(int j=0;j<h>>3;j++)C->ev[k+j*GW+(w>>4)]=2;for(int i=0;i<w>>3;i++)C->eh[k+(h>>4)*GW+i]=2;}
+  if(I->txs&&w>=16&&h>=16){for(int j=0;j<h>>3;j++)C->ev[k+j*GW+(w>>4)]=2;for(int i=0;i<w>>3;i++)C->eh[k+(h>>4)*GW+i]=2;}
   if(x)for(int j=0;j<h>>3;j++)C->ev[k+j*GW]=1;if(y)for(int i=0;i<w>>3;i++)C->eh[k+i]=1;}
 // adaptive Wiener filter: 7x7 diamond (12 symmetric pairs), 25 texture classes per 4x4
 static const int8_t AX[12]={0,-1,0,1,-2,-1,0,1,2,-3,-2,-1},AY[12]={-3,-2,-2,-2,-1,-1,-1,-1,-1,0,0,0};

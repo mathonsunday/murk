@@ -28,11 +28,18 @@ typedef struct {
   int mode; uint32_t x1,x2,x; uint8_t *buf; size_t pos,cap,len; float bits;
   Slot s[NEL][NC][CSZ]; float w[NEL][NSEL][NC];
 } Coder;
-static double ELB[64],ELC[64][6];static long ELN[64],RAWN;static float stT[4096],sqT[4097],costT[4097],confT[256]; static float rateT[256];
+static int LAY;static double ELB[8][64];static long RAWN[8];static float stT[4096],sqT[4097],costT[4097],confT[256]; static float rateT[256];
+static const float NSC[7]={1,3.2f,1.7f,1.2f,1.0f,0.9f,0.8f}; // so few-context elements start as confident as many-context ones
 static double xln(double v){ // own logarithm: only + - * /, so identical everywhere
   int k=0; while(v>1.5){v/=2;k++;} while(v<0.75){v*=2;k--;}
   double z=(v-1)/(v+1),z2=z*z,t=z,s=0; for(int i=1;i<40;i+=2){s+=t/i;t*=z2;} return 2*s+k*0.69314718055994530942;}
 static double xexp(double v){int neg=v<0; if(neg)v=-v; int k=0; while(v>0.1){v/=2;k++;} double t=1,s=1; for(int i=1;i<14;i++){t*=v/i;s+=t;} while(k--)s*=s; return neg?1/s:s;}
+#ifndef W0
+#define W0 0.3f
+#endif
+#ifndef MLR
+#define MLR 0.01f
+#endif
 #ifndef LIMIT
 #define LIMIT 160
 #endif
@@ -48,7 +55,7 @@ static int prior_load(const char*fn){FILE*f=fopen(fn,"rb");if(!f)return 0;size_t
 static void coder_reset(Coder*c){
   if(PRS){memcpy(c->s,PRS,sizeof c->s);memcpy(c->w,PRW,sizeof c->w);return;}
   for(int e=0;e<NEL;e++){for(int i=0;i<NC;i++)for(int j=0;j<CSZ;j++)c->s[e][i][j]=(Slot){32768,0};
-    for(int k=0;k<NSEL;k++)for(int i=0;i<NC;i++)c->w[e][k][i]=0.3f;}
+    for(int k=0;k<NSEL;k++)for(int i=0;i<NC;i++)c->w[e][k][i]=W0;}
 }
 static inline void put(Coder*c,int b){ if(c->pos==c->cap){c->cap=c->cap*2+4096;c->buf=realloc(c->buf,c->cap);} c->buf[c->pos++]=b;}
 static inline int get(Coder*c){return c->pos<c->len?c->buf[c->pos++]:(c->pos++,0);}
@@ -61,19 +68,19 @@ static inline int ac(Coder*c,int b,uint32_t p1){ // p1 = P(1) in 1/65536
   if(b)c->x2=mid;else c->x1=mid+1;
   while(((c->x1^c->x2)&0xff000000)==0){ if(c->mode==ENC)put(c,c->x2>>24); else c->x=c->x<<8|get(c); c->x1<<=8;c->x2=c->x2<<8|255;}
   return b;}
-static inline int raw(Coder*c,int b){ if(c->mode==COUNT){c->bits+=1;return b;} RAWN++; return ac(c,b,32768);}
+static inline int raw(Coder*c,int b){ if(c->mode==COUNT){c->bits+=1;return b;} RAWN[LAY]++; return ac(c,b,32768);}
 static inline int bitn(Coder*c,int el,int sel,int b,int n,const int*cx){
   if(c->mode==COUNT){ // estimate from the two strongest contexts; the search never changes the model
     Slot*a=&c->s[el][0][cx[0]]; int p=a->p; if(n>1){Slot*d=&c->s[el][1][cx[1]]; p=(p+d->p)>>1;}
     c->bits+=costT[(b?p:65536-p)>>4]; return b;}
   Slot*s[NC]; float st[NC],dot=0,*w=c->w[el][sel];
-  for(int i=0;i<n;i++){s[i]=&c->s[el][i][cx[i]]; int k=MIN(s[i]->n,255); st[i]=stT[s[i]->p>>4]*confT[k]; dot=dot+w[i]*st[i];}
+  for(int i=0;i<n;i++){s[i]=&c->s[el][i][cx[i]]; int k=MIN(s[i]->n,255); st[i]=stT[s[i]->p>>4]*confT[k]; dot=dot+w[i]*st[i];} dot=dot*NSC[n];
   if(dot>11.9f)dot=11.9f; if(dot<-11.9f)dot=-11.9f;
   float t=dot*170.0f+2048.0f; int ti=(int)t; float fr=t-(float)ti; float d1=sqT[ti+1]-sqT[ti]; float p=sqT[ti]+fr*d1;
   int pi=(int)(p*65536.0f); pi=clampi(pi,24,65536-24);
-  b=ac(c,b,pi); ELB[el]+=-log2((b?pi:65536-pi)/65536.0);ELN[el]++; for(int i=0;i<n;i++){double q=s[i]->p/65536.0;ELC[el][i]+=-log2(b?q:1-q);}
+  b=ac(c,b,pi); ELB[LAY][el]+=-log2((b?pi:65536-pi)/65536.0);
   if(CNT)for(int i=0;i<n;i++)CNT[(((size_t)el*NC+i)*CSZ+cx[i])*2+b]++;
-  float err=((b?1.0f:0.0f)-p)*0.02f;
+  float err=((b?1.0f:0.0f)-p)*MLR;
   for(int i=0;i<n;i++){ float dw=err*st[i]; w[i]=w[i]+dw;
     int nn=s[i]->n; float r=rateT[nn]; float d=(b?65535.0f:0.0f)-(float)s[i]->p; float u=d*r; int q=(int)((float)s[i]->p+u); s[i]->p=clampi(q,32,65503); if(nn<LIMIT)s[i]->n=nn+1;}
   return b;}

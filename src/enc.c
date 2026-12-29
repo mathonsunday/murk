@@ -1,7 +1,7 @@
 #include "format.h"
 #include <time.h>
 // ---------- settings (encoder only; none of these change the format) ----------
-static float LAMK=0.57f; static int QOFF[8]={-1,1,2,3,4,5,6,6}; static int IQ=-2; static int CQ=0; static int noalf,nodb,nobt,FAST;
+static float LAMK=0.42f; static int QOFF[8]={-1,1,2,3,4,5,6,6}; static int IQ=-2; static int CQ=0; static float ML=1.0f;static int NMR=3; static float MCUT=1.25f; static int noalf,nodb,nobt,FAST;
 static float lam,slam; static uint8_t*srcb; static pel*S[3]; // source as 10-bit
 typedef struct {pel p[SB*SB*3/2]; int16_t l[3][SB*SB]; Info g[64]; Hist h;} Save;
 static void save(Codec*C,int x,int y,int w,int h,Save*s){pel*o=s->p;for(int pl=0;pl<3;pl++){int k=pl>0,st=C->cur->st[pl];pel*p=C->cur->p[pl]+(y>>k)*st+(x>>k);for(int j=0;j<h>>k;j++,o+=w>>k)memcpy(o,p+j*st,(w>>k)*2);
@@ -106,7 +106,7 @@ static float leaf_best(Codec*C,int x,int y,int w,int h,MvP*par,Best*b){
     Mot cd[NMERGE];int nc=cands(C,x,y,w,h,cd);int A[4096],*P[3]={A,0,0};float mj[NMERGE];int ord[NMERGE],nm=0;
     for(int i=0;i<nc;i++){int dup=0;for(int k=0;k<i;k++)dup|=mot_eq(&cd[i],&cd[k]);if(dup)continue;pred_inter(C,&cd[i],x,y,w,h,P,1);mj[i]=satd(A,S[0]+y*W+x,w,h)+slam*(i+1);int k=nm++;while(k>0&&mj[ord[k-1]]>mj[i]){ord[k]=ord[k-1];k--;}ord[k]=i;}
     bestsatd=mj[ord[0]];
-    for(int k=0;k<MIN(nm,FAST?2:3);k++){if(k&&mj[ord[k]]>1.25f*bestsatd)break;Info M=I;M.merge=1;M.midx=ord[k];M.m=cd[ord[k]];try_inter(C,&M,x,y,w,h,b);}
+    for(int k=0;k<MIN(nm,NMR);k++){if(k&&mj[ord[k]]>MCUT*bestsatd)break;Info M=I;M.merge=1;M.midx=ord[k];M.m=cd[ord[k]];try_inter(C,&M,x,y,w,h,b);}
     int skipgood=b->I.skip&&b->j<lam*4+0.02f*0; 
     if(!skipgood){
       float uj[NREF];int br=0;MvP me={.ok=1};
@@ -253,7 +253,7 @@ int main(int ac_,char**v){
   W=atoi(v[2]);H=atoi(v[3]);N=atoi(v[4]);int bq=atoi(v[5]);char*rec=0;int verbose=0;
   for(int i=7;i<ac_;i++){char*e=strchr(v[i],'=');if(!e){rec=v[i];continue;}double q=atof(e+1);
     #define K(s) !strncmp(v[i],s"=",strlen(s)+1)
-    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
+    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("nmr"))NMR=q;if(K("mcut"))MCUT=q;if(K("ml"))ML=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
     if(K("qoff")){int k=0;for(char*p=strtok(e+1,",");p&&k<8;p=strtok(0,","))QOFF[k++]=atoi(p);}}
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
   if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}
@@ -265,12 +265,12 @@ int main(int ac_,char**v){
   SP=calloc(N,sizeof*SP);SU=calloc(N,sizeof*SU);if(TPL>0)importance(s,k);
   for(int i=0;i<k;i++){clock_t t0=clock();size_t p0=C->c.pos;frame_begin(C,&s[i]);uint8_t*q=srcb+s[i].poc*fs;for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int j=0;j<n;j++)S[pl][j]=q[j]<<2;q+=n;}
     int off=C->intra_only?IQ:QOFF[MIN(s[i].layer,7)];off=MAX(off,-2)+2; num(&C->c,E_HDR,s[i].layer,off);set_qp(C,bq+off,CQ);
-    lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=sqrtf(lam);float fl=lam;pel*org[3];
+    lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=ML*sqrtf(lam);float fl=lam;pel*org[3];
     if(TF>0&&s[i].layer<=2){for(int pl=0;pl<3;pl++){size_t n=(size_t)((W*H)>>(pl?2:0))*2;org[pl]=malloc(n);memcpy(org[pl],S[pl],n);}tfilter(s[i].poc,C->qp,TF*(s[i].layer==0?1.5f:s[i].layer==1?0.95f:0.6f));}
     float im[1024],av=0;if(TPL>0){int ns=0;for(int y=0;y<H/64;y++)for(int x=0;x<W/64;x++){float a=0;for(int j=0;j<16;j++)a+=IMP[s[i].poc][(y*4+j/4)*(W/16)+x*4+j%4];im[ns++]=a/16;av+=a/16;}av/=ns;}
-    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);int dq=TPL>0?(int)lrintf(-TPL*(im[(y/64)*(W/64)+x/64]-av)):0;sb_qp(C,&dq);lam=fl*powf(2,dq/3.0f);slam=sqrtf(lam);PL p;MvP mp={.ok=0};Hist h0=C->h;search(C,x,y,SB,SB,0,&p,mp,1e30f);
+    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);int dq=TPL>0?(int)lrintf(-TPL*(im[(y/64)*(W/64)+x/64]-av)):0;sb_qp(C,&dq);lam=fl*powf(2,dq/3.0f);slam=ML*sqrtf(lam);PL p;MvP mp={.ok=0};Hist h0=C->h;search(C,x,y,SB,SB,0,&p,mp,1e30f);
       Info g[64];for(int j=0;j<8;j++)memcpy(g+j*8,G(C,x,y+j*8),8*sizeof(Info));cleardone(C,x,y,SB,SB);C->h=h0;int z=0;emit(C,&p,&z,x,y,SB,SB,0,g);}
-    lam=fl;slam=sqrtf(lam);if(TF>0&&s[i].layer<=2)for(int pl=0;pl<3;pl++){memcpy(S[pl],org[pl],(size_t)((W*H)>>(pl?2:0))*2);free(org[pl]);}
+    lam=fl;slam=ML*sqrtf(lam);if(TF>0&&s[i].layer<=2)for(int pl=0;pl<3;pl++){memcpy(S[pl],org[pl],(size_t)((W*H)>>(pl?2:0))*2);free(org[pl]);}
     if(!nodb)deblock(C);int m=0;Alf a;memset(&a,0,sizeof a);if(!noalf)alf_choose(C,&m,&a);alf_syntax(C,&m,&a);alf_apply(C,m,&a);frame_end(C);
     if(verbose){double e=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int d=C->cur->p[0][y*C->cur->st[0]+x]-S[0][y*W+x];e+=d*d;}fprintf(stderr,"poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n",s[i].poc,s[i].layer,C->qp,C->c.pos-p0,10*log10(1023.0*1023*W*H/e),m,(double)(clock()-t0)/CLOCKS_PER_SEC);}
     if(rec){uint8_t*o=out+s[i].poc*fs;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}
