@@ -1,22 +1,19 @@
 # murk
 
-**Is a video codec built for underwater footage worth making?**
+murk is a video codec written from scratch in about 750 dense lines of C, as a first step towards one designed for underwater footage. It has an encoder, a separate decoder that reproduces the encoder's pictures exactly, and a test setup that compares it with AV1 and x265.
 
-Deep-sea video is unusual: a dark, hazy background, one animal, and thousands of drifting specks. murk is a video codec written from scratch in about 750 dense lines of C to explore whether a format could take advantage of that. It has an encoder, a separate decoder that reproduces the encoder's pictures exactly, and a test setup that compares it with AV1 and x265.
+## Where it stands
 
-## The answer so far
+The question behind the project is whether a codec designed for underwater video can do better than a general one. **That isn't answered yet, because the underwater part hasn't been built.** Today murk is a general-purpose codec that has been tested on underwater clips.
 
-**As a product: no, on this evidence.**
-
-- murk needs 27% more bits than the best AV1 encoder tested, on clips it was never tuned on.
-- The most optimistic estimate for special handling of particles and haze was a 16% saving, on open-water clips only. Slightly less generous assumptions bring it under 10%.
-
-**As a technical question: still open.** murk is a general-purpose codec tested on underwater video. Nothing in the format is specific to water yet, so these results don't show what a truly underwater design could do.
+- **Built:** the general codec. On unseen clips it needs 27% more bits than the best AV1 encoder tested.
+- **Measured:** drifting specks take about 31% of AV1's bits in open-water clips, so they are the natural thing to design for.
+- **Not built:** a particle layer, which would store specks as moving objects that the decoder redraws.
 
 ## What we learned
 
 - **Drifting specks are expensive.** Removing them cut AV1's file size by 31% on average across ten open-water clips (4% to 73%). The remover missed some specks, so the real share is probably higher.
-- **They are expensive because there are so many.** AV1 spends only about 2 to 5 bits per detected speck per frame, which leaves a specialised method little room.
+- **They are expensive because there are so many.** AV1 spends about 2 to 5 bits per detected speck per frame.
 - **Small blocks matter.** murk's smallest transform was first 8x8 pixels, too coarse for specks a few pixels wide. Adding 4x4 was the main part of a change that cut file sizes by about 9%.
 - **Haze cost almost nothing, but these clips can't settle that.** They had already been compressed for the web and were then scaled down, which can remove faint haze and noise.
 
@@ -61,7 +58,7 @@ The design choices, including the ones that failed, are in [DECISIONS.md](DECISI
 - Exactness between encoder and decoder was only checked on one Mac.
 - Research code: 8-bit 4:2:0 only, no sound, no seeking, no recovery from damaged data. Don't open files from people you don't trust.
 
-## What would change the answer
+## What would help answer it
 
 - **A real particle layer**, storing specks as moving objects that the decoder redraws, compared at equal quality with the same codec without it.
 - **Uncompressed footage**, to test haze and noise properly.
