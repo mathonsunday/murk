@@ -1,0 +1,16 @@
+# Decisions
+
+Choices Claude made without asking. Format from [ai-coding-kit](https://github.com/mathonsunday/ai-coding-kit/blob/main/templates/DECISIONS.md), plus a column for the result that would overturn each choice. Rows 1-10 were written about two hours into the build, not as each choice was made.
+
+| # | What Decision Is This | Chosen Approach | Alternatives Not Picked (and Why) | Rationale | Known Trade-offs / Limits | What Would Reverse It | Status |
+|---|---|---|---|---|---|---|---|
+| 1 | Footage | 11 MBARI deep-sea clips already on this Mac, 97 frames each, scaled to 960x512 | • *Download raw NOAA footage*: needs approval and large files | Real particles and haze, no download | Web-quality sources, already compressed once. One institution. Not redistributable, so kept out of git | Access to uncompressed footage | in use |
+| 2 | Keeping the test clips unseen | Split by hash of the clip name before viewing: 5 development, 6 unseen. The runner refuses the unseen set without a final-run flag | • *Choose by content*: lets me pick easy ones | Stops tuning to the test | The flag is a reminder, not a lock: the same agent builds and tests | - | in use |
+| 3 | Which AV1 to beat | libaom, 10-bit, cpu-used 2, tuned for PSNR | • *SVT-AV1 preset 2*: libaom used about 12% fewer bits | Beating the weaker encoder would flatter the result | Slower libaom settings were not tried | A stronger AV1 setting | in use |
+| 4 | Scoring | Bits needed for equal PSNR; SSIM also reported. **Two errors fixed:** ffmpeg's dither lowered 10-bit AV1 scores, and my first quality range overlapped only AV1's low end | • *VMAF*: not in the local ffmpeg | Simple and hard to game | PSNR is not the same as looking good. No viewing test | - | in use |
+| 5 | Basic design | Block-based prediction plus transform | • *Motion-compensated wavelets*: not trialled<br>• *Separate particle layer*: not trialled<br>• *Neural codec*: five clips are too few to train on | Best-understood route | **I promised to trial two designs before building and did not.** A small trial is still owed | A rival winning that trial | built, trial pending |
+| 6 | Entropy coding | Mix several adaptive predictions for every bit | • *AV1-style single prediction*: faster to decode | Offline decoding can afford it | Decoding is sequential and slow. One damaged byte ruins the rest of the file | Real-time decoding becoming a goal | tested exact |
+| 7 | Arithmetic in the decoder | Single-precision floats with instruction fusing off | • *All integers*: more work | Exact between the two programs here | Only checked on this Mac | A mismatch on another machine | tested on one machine |
+| 8 | Spending more bits on areas later frames reuse | Off. **Reversed:** built it, then it cost 1.2% more bits | • *Weaker strength*: not tried | Measured on 33-frame runs | May behave differently on longer clips | A gain on the full runs | rejected |
+| 9 | Denoising reference frames along motion | On in the encoder | • *Off*: about 2% more bits on average | Helps three of five clips | Slightly worse on two clips | - | tested, 33 frames |
+| 10 | Parallel jobs | Six at a time with capped memory. **Reversed:** ten at once made the Mac swap and lost over 35 minutes | • *Ten*: exceeded memory | Finishing beats core count | - | - | in use |
