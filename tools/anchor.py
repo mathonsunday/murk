@@ -37,6 +37,6 @@ def run(a):
     s=score(ref,t+'.yuv',os.path.getsize(f'{t}.{ext}')); os.remove(t+'.yuv')
     return dict(codec=cfg,clip=n,q=q,sec=round(dt,1),**s)
 if __name__=='__main__':
-    S={'dev':DEV,'test':TEST}[sys.argv[1]]; cfgs=[x for x in sys.argv[2:] if x[0]!='-'] or list(CFG)
+    S={'dev':DEV,'used':USED}[sys.argv[1]]; cfgs=[x for x in sys.argv[2:] if x[0]!='-'] or list(CFG)
     with ThreadPoolExecutor(5) as ex: R=list(ex.map(run,[(c,n,q) for c in cfgs for n in S for q in CFG[c][3]]))
     json.dump(R,open(f'{W}/../results/anchor_{sys.argv[1]}.json','w'),indent=0)

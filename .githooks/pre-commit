@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "${PYTHON:-python3}" tools/release.py verify

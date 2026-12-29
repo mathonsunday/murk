@@ -1,4 +1,5 @@
-"""run.py TAG [set] [-b builddir] [key=value ...]: encode, decode with the separate decoder, require an exact match, score the decoded file."""
+"""Development runs only; published results come from release.py.
+run.py TAG [dev|used] [-b builddir] [key=value ...]: encode, decode with the separate decoder, require an exact match, score the decoded file."""
 import sys,os,subprocess,json,time
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0,os.path.dirname(__file__))
@@ -10,14 +11,14 @@ def one(a):
     b,tag,n,q,kv=a; t=f'{W}/m_{tag}_{n}_{q}'; ref=f'{W}/{n}.yuv'; env=dict(os.environ)
     if PRIOR: env['MURK_PRIOR']=PRIOR.replace('@',n)
     if DUMP: env['MURK_DUMP']=f'{W}/{n}_{q}.cnt'
-    t0=time.time()
-    subprocess.run([f'{R0}/{b}/murkenc',ref,str(WI),str(HE),str(N),str(q),t+'.murk',t+'.rec',*kv],check=True,env=env); t1=time.time()
-    subprocess.run([f'{R0}/{b}/murkdec',t+'.murk',t+'.yuv'],check=True,env=env); t2=time.time()
+    B=b if os.path.isabs(b) else f'{R0}/{b}'; t0=time.time()
+    subprocess.run([f'{B}/murkenc',ref,str(WI),str(HE),str(N),str(q),t+'.murk',t+'.rec',*kv],check=True,env=env); t1=time.time()
+    subprocess.run([f'{B}/murkdec',t+'.murk',t+'.yuv'],check=True,env=env); t2=time.time()
     assert open(t+'.rec','rb').read()==open(t+'.yuv','rb').read(),f'MISMATCH {n} {q}'
     s=score(ref,t+'.yuv',os.path.getsize(t+'.murk')); os.remove(t+'.rec'); os.remove(t+'.yuv')
     return dict(codec=tag,clip=n,q=q,sec=round(t1-t0,1),dec=round(t2-t1,2),**s)
 def go(tag,st='dev',b='build',kv=()):
-    with ThreadPoolExecutor(6) as ex: r=list(ex.map(one,[(b,tag,n,q,list(kv)) for q in QPS for n in (DEV if st=='dev' else TEST)]))
+    with ThreadPoolExecutor(6) as ex: r=list(ex.map(one,[(b,tag,n,q,list(kv)) for q in QPS for n in (DEV if st=='dev' else USED)]))
     json.dump(r,open(f'{R0}/results/{tag}_{st}.json','w'),indent=0); return r
 def compare(r,st,tag,bases):
     for x in bases:
@@ -34,6 +35,6 @@ if __name__=='__main__':
         if x=='-b': b=a.pop(0)
         elif x=='-v': bases+=a.pop(0).split(',')
         elif '=' in x: kv.append(x)
-        elif x=='test': assert os.environ.get('FINAL')=='1','the unseen clips are for the final run only'; st=x
+        elif x=='used': st=x
     r=go(tag,st,b,kv); compare(r,st,tag,bases)
     print('  encode %.0fs decode %.1fs per clip (mean)'%(sum(i['sec'] for i in r)/len(r),sum(i['dec'] for i in r)/len(r)))

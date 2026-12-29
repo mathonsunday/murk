@@ -8,52 +8,15 @@ murk is a video codec for underwater footage, written from scratch in about 900 
 
 ## Does designing for underwater video help?
 
-**Yes, when the footage is full of specks in open water. No for seafloor, or for animals that look speckled themselves.**
-
-- The snow layer cut file sizes by 10% on average at equal quality on six test clips: 35% on the best one, nothing on three.
-- With it, murk beats the best AV1 encoder tested on 1 of 6 test clips and 2 of 5 development clips.
-- On average AV1 is still ahead on the test clips, by 18.5%. murk's general-purpose part is weaker than AV1's, and the snow layer only makes up for that when there is enough snow.
-
-## Results
-
-Bits needed for the same PSNR. Negative means murk needs fewer.
-
-| Test clip | Snow layer on vs off | murk vs libaom (AV1) | murk vs SVT-AV1 |
-|---|---|---|---|
-| barrel | -35% | **-27%** | -26% |
-| woolly-siphonophore | -15% | +3% | -1% |
-| vol (animal shrinks in frame) | -8% | +43% | +23% |
-| bomber-worm | 0% | +2% | -7% |
-| redhead-larvacean (speckled animal) | 0% | +27% | +13% |
-| predatory-tunicate (seafloor) | 0% | +63% | +43% |
-| **Mean** | **-10%** | **+18.5%** | **+7.5%** |
-
-| Development clip | Snow layer on vs off | murk vs libaom (AV1) |
-|---|---|---|
-| occ (most specks) | -58% | **-51%** |
-| abyssal-comb-jelly | -9% | **-3%** |
-| bio | -4% | +15% |
-| red-siphonophore | -3% | +21% |
-| angler-siphonophore | -3% | +5% |
-| **Mean** | **-15%** | **-2.6%** |
-
-By SSIM, another quality measure, murk needs 24% more bits than libaom on the test clips.
-
-**How these were measured**
-
-- The layer was tuned on the development clips, frozen (git tag `frozen-snow`), and scored once on the test clips.
-- That frozen version always used the layer. It saved only 2% on average, because it made redhead-larvacean 42% worse by mistaking the animal for snow. murk then needed 30% more bits than libaom.
-- After seeing that, one safeguard was added: encode with and without the layer, and keep the better file. The tables show this version. It was worked out from the same encodes, and it isn't tuned to any clip.
-- The test clips weren't fully unseen: some had been looked at, and their specks measured, in an earlier study.
-- AV1 settings: libaom 10-bit `cpu-used 2`, SVT-AV1 8-bit `preset 2`.
-- Encoding a 97-frame 960x512 clip takes several minutes, because it is encoded twice. Decoding takes about 2 seconds.
+<!-- results: written by tools/release.py, do not edit -->
+No release has been measured yet.
+<!-- end of results -->
 
 ## What we learned
 
-- **Codecs don't only spend bits on specks, they lose them.** An earlier estimate ([STUDY.md](STUDY.md)) counted only the bits, put the best case for `occ` at 32%, and led to advice to stop. Building the layer saved 58%.
-- **Small blocks matter.** murk's smallest transform was first 8x8 pixels, too coarse for specks a few pixels wide. Adding 4x4 was the main part of a change that cut file sizes by about 9%.
-- **Telling snow from animal is the hard part.** The finder uses brightness, shape and steady motion, and a speckled animal can pass all three.
-- **Haze is untested.** It cost AV1 almost nothing here, but these clips were already compressed for the web, which can remove faint haze and noise.
+- **Codecs don't only spend bits on specks, they lose them.** Counting only the bits AV1 spends on specks badly underestimates what a speck layer can save, because AV1 also blurs or drops many of them.
+- **Small blocks matter.** murk's smallest transform was first 8x8 pixels, too coarse for specks a few pixels wide. Adding 4x4 was one of the largest gains.
+- **Telling snow from animal is the hard part.** A speckled animal can match on brightness, shape and steady motion. So murk encodes each clip with and without the layer and keeps the better file.
 
 ## How it works
 
@@ -67,21 +30,13 @@ By SSIM, another quality measure, murk needs 24% more bits than libaom on the te
 4. Store the result with an arithmetic coder that blends several predictions for each bit.
 5. Clean up the picture with a deblocking filter and an adaptive filter.
 
-The design choices, including the ones that failed, are in [DECISIONS.md](DECISIONS.md). The earlier particle and haze measurements are in [STUDY.md](STUDY.md).
-
-## Limits of the evidence
-
-- Eleven short clips from one institution (MBARI), already compressed once. The clips are not included because they aren't ours to share.
-- Quality was measured by formula. Nobody has compared the videos by eye.
-- The particle study used one AV1 encoder at one quality level, and its particle remover failed its own accuracy check.
-- Exactness between encoder and decoder was only checked on one Mac.
-- Research code: 8-bit 4:2:0 only, no sound, no seeking, no recovery from damaged data. Don't open files from people you don't trust.
+The design choices, including the ones that failed, are in [DECISIONS.md](DECISIONS.md).
 
 ## What could come next
 
 - A better way to tell snow from speckled animals, and turning the layer on by area instead of for the whole clip.
 - Zoom in the motion model, and better handling of detailed seafloor, where murk does worst.
-- Uncompressed footage, to test haze and noise properly.
+- A model of haze, tested on uncompressed footage.
 
 ## Use
 
@@ -93,9 +48,20 @@ build/murkdec out.murk scene.yuv scene            # without the specks
 build/murkdec out.murk specks.yuv specks          # only the specks
 ```
 
-Input is raw 8-bit 4:2:0 video whose sides are multiples of 64.
+Input is raw 8-bit 4:2:0 video whose sides are multiples of 64. There is no sound, seeking or recovery from damaged files. It has been run on Apple silicon.
 
-`python3 tools/check.py mutants` checks exactness and compression, then plants 16 bugs to see whether the checks notice; they catch 15. `tools/run.py` runs the full comparison. Both need numpy and your own clips; the comparison also needs ffmpeg with libaom. Paths are set at the top of `tools/clips.py`.
+## How results are produced
+
+Every number in the results section comes from one command, `python3 tools/release.py run`. In order, it:
+
+1. Refuses to start unless the code is committed, a second memory-checked build decodes to the same picture, and all 16 deliberately planted bugs are caught.
+2. Freezes that commit. The commit's hash decides which clips are drawn from [the pool](release/pool.json), as set out in [the plan](release/plan.json).
+3. Downloads the drawn clips. This is the first time they are on the machine.
+4. Encodes, decodes, scores, and writes the results section, including the verdicts.
+
+Drawn clips are then used up: they can be studied and tuned on, but never tested on again. A changed codec gets a new round with new clips. A git hook rejects results that differ from the recorded ones, measured numbers elsewhere in this file, and any codec on `main` that hasn't been through a round. The [ledger](release/ledger.jsonl) lists every round.
+
+`python3 tools/test_release.py` tries to get around these rules and expects to be refused. `tools/run.py` is for development comparisons. All of this needs numpy, and ffmpeg with libaom and SVT-AV1; paths are at the top of `tools/clips.py`. Turn the hook on with `git config core.hooksPath .githooks`.
 
 ## Who made it
 
