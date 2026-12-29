@@ -97,11 +97,12 @@ static const int LF[4][8]={{0,0,0,64,0,0,0,0},{-1,4,-10,58,17,-5,1,0},{-1,4,-11,
 static const int CF[8][4]={{0,64,0,0},{-2,58,10,-2},{-4,54,16,-2},{-6,46,28,-4},{-4,36,36,-4},{-4,28,46,-6},{-2,16,54,-4},{-2,10,58,-2}};
 static long phclock;
 // all 16 quarter-pel positions, 14-bit precision (pixel<<4)
+static int PHCAP=5;
 static void phases(Pic**dpb,int nd,Pic*f){
   f->used=++phclock; if(f->phb)return;
   int cnt=0;Pic*old=0;for(int i=0;i<nd;i++)if(dpb[i]&&dpb[i]->phb){cnt++;if(!old||dpb[i]->used<old->used)old=dpb[i];}
   int st=f->st[0],hh=H+2*PAD; size_t sz=(size_t)st*hh;
-  if(cnt>=8){f->phb=old->phb;old->phb=0;}else f->phb=malloc(sz*16*2);
+  if(cnt>=PHCAP){f->phb=old->phb;old->phb=0;}else f->phb=malloc(sz*16*2);
   memset(f->phb,0,sz*32);
   for(int i=0;i<16;i++)f->ph[i]=f->phb+sz*i+PAD*st+PAD;
   int*t=malloc(sz*4); pel*b=f->base[0];

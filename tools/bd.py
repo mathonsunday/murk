@@ -17,7 +17,8 @@ def bd(ra,qa,rb,qb):
     def prep(r,q):
         o=np.argsort(q); return np.array(q,float)[o],np.log(np.array(r,float))[o]
     xa,ya=prep(ra,qa); xb,yb=prep(rb,qb); lo,hi=max(xa[0],xb[0]),min(xa[-1],xb[-1])
-    if hi-lo<0.5: return float('nan')
+    # Refuse comparisons over a small part of the reference's range: they describe a different quality level.
+    if hi-lo<0.7*(xa[-1]-xa[0]): return float('nan')
     t=np.linspace(lo,hi,2001); d=_pchip(xb,yb)(t)-_pchip(xa,ya)(t)
     return 100*(np.exp(np.trapezoid(d,t)/(hi-lo))-1)
 def table(R,base,codec,metrics=('y','yuv','ssim')):
@@ -30,7 +31,7 @@ def table(R,base,codec,metrics=('y','yuv','ssim')):
 def show(R,base,codec):
     t=table(R,base,codec); print(f'{codec} vs {base}   BD-rate%  Y  YUV  SSIM')
     for c,v in t.items(): print(f'  {c:22s}'+''.join(f'{x:8.1f}' for x in v))
-    print(f'  {"MEAN":22s}'+''.join(f'{x:8.1f}' for x in np.nanmean(list(t.values()),0)))
+    print(f'  {"MEAN":22s}'+''.join(f'{x:8.1f}' for x in np.mean(list(t.values()),0)))
 if __name__=='__main__':
     # Known answers: identical curves give 0, 10% smaller files give -10, swapped gives +11.1
     r=[100,200,400,800]; q=[30,33,36,39]

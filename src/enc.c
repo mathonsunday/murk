@@ -47,8 +47,10 @@ static int satd(const int*P,const pel*s,int w,int h){int t=0,d[64];for(int y=0;y
 // ---------- evaluate one block choice completely ----------
 static void resid(const int*P,int ps,const pel*s,int ss,int w,int h,int*r){for(int j=0;j<h;j++)for(int i=0;i<w;i++)r[j*w+i]=s[j*ss+i]-P[j*ps+i];}
 static float code_plane(Codec*C,Info*I,int pl,int x,int y,int w,int h,const int*P,int ps,const pel*s,int ss,int lx,int ly,float step,int*nz){
-  int r[64*64];float co[1024];resid(P,ps,s,ss,w,h,r);fdct(r,w,co,w,h);CC q=mkcc(C,I,pl,w,h,x,y);
-  float e=0,k=0;for(int i=0;i<w*h;i++)e+=(float)r[i]*r[i];for(int i=0;i<MIN(w,32)*MIN(h,32);i++)k+=co[i]*co[i];
+  int r[64*64];float co[1024];resid(P,ps,s,ss,w,h,r);
+  int64_t e_=0;for(int j=0;j<h;j++){int u=0;for(int i=0;i<w;i++)u+=r[j*w+i]*r[j*w+i];e_+=u;}float e=e_,k=0;
+  if(e<0.36f*step*step){for(int j=0;j<MIN(h,32);j++)memset(C->L[pl]+(ly+j)*SB+lx,0,MIN(w,32)*2);*nz=0;return e;} // no coefficient can survive
+  fdct(r,w,co,w,h);CC q=mkcc(C,I,pl,w,h,x,y);for(int i=0;i<MIN(w,32)*MIN(h,32);i++)k+=co[i]*co[i];
   return quant(C,co,C->L[pl]+ly*SB+lx,w,h,step,&q,nz)+e-k;}
 static float bits_leaf(Codec*C,Info*I,int x,int y,int w,int h){C->c.mode=COUNT;C->c.bits=0;leaf_code(C,I,x,y,w,h);C->c.mode=ENC;return C->c.bits;}
 static float dist_leaf(Codec*C,int x,int y,int w,int h){float d=0;for(int pl=0;pl<3;pl++){int k=pl>0,st=C->cur->st[pl],W_=W>>k;pel*p=C->cur->p[pl]+(y>>k)*st+(x>>k),*s=S[pl]+(y>>k)*W_+(x>>k);int64_t t=0;for(int j=0;j<h>>k;j++)for(int i=0;i<w>>k;i++){int e=p[j*st+i]-s[j*W_+i];t+=e*e;}d+=t;}return d;}
@@ -201,23 +203,70 @@ static void alf_choose(Codec*C,int*mode,Alf*out){
   if(*mode){int i=*mode-1;*out=cand[i];for(int s=0;s<nsb;s++)C->alfsb[0][(s/(W>>6))*GW+s%(W>>6)]=on[i][s];}
   free(sb);free(cl);}
 
+// ---------- look-ahead on the source: motion between originals ----------
+static float TF=1.0f,TPL=0.0f; static Pic**SP;static long spclock,*SU; 
+static Pic*srcpic(int t){SU[t]=++spclock;if(SP[t])return SP[t];
+  int n=0,old=-1;for(int i=0;i<N;i++)if(SP[i]){n++;if(old<0||SU[i]<SU[old])old=i;} if(n>=12){pic_free(SP[old]);SP[old]=0;}
+  Pic*f=pic_new();f->poc=t;uint8_t*q=srcb+(size_t)t*W*H*3/2;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)f->p[pl][y*f->st[pl]+x]=*q++<<2;}extend(f);return SP[t]=f;}
+static inline const pel*sph(Pic*f,int mx,int my,int x,int y){return f->ph[(my&3)*4+(mx&3)]+(y+(my>>2))*f->st[0]+x+(mx>>2);}
+static int bsad(Pic*a,Pic*b,int x,int y,int n,int mx,int my,int lim){ // a: current, b: reference
+  int X=x+(mx>>2),Y=y+(my>>2);if(X<-n-40||Y<-n-40||X>W+40||Y>H+40)return 1<<30;const pel*p=a->p[0]+y*a->st[0]+x,*q=sph(b,mx,my,x,y);int s=a->st[0],t=0;
+  for(int j=0;j<n;j++){int u=0;for(int i=0;i<n;i++)u+=AB(((q[j*s+i]+8)>>4)-p[j*s+i]);t+=u;if(t>=lim)return t;}return t;}
+typedef struct {int16_t x,y;int c;} BM;
+static BM*mfield(Pic*a,Pic*b,int n){ // one vector per n x n block
+  PHCAP=2;phases(SP,N,b);PHCAP=5;int w=W/n,h=H/n;BM*m=malloc(sizeof(BM)*w*h);
+  for(int y=0;y<h;y++)for(int x=0;x<w;x++){BM z={0,0,bsad(a,b,x*n,y*n,n,0,0,1<<30)};
+    #define TB(X_,Y_) do{int X=X_,Y=Y_;int c=bsad(a,b,x*n,y*n,n,X,Y,z.c);if(c<z.c){z=(BM){X,Y,c};hit=1;}}while(0)
+    int hit;if(x)TB(m[y*w+x-1].x,m[y*w+x-1].y);if(y)TB(m[(y-1)*w+x].x,m[(y-1)*w+x].y);if(y&&x+1<w)TB(m[(y-1)*w+x+1].x,m[(y-1)*w+x+1].y);
+    for(int d=(x&&y)?16:64;d>=1;){hit=0;int bx=z.x,by=z.y;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if(i|j)TB(bx+i*d,by+j*d);if(!hit||d<4)d>>=1;}
+    m[y*w+x]=z;}return m;}
+static void tfilter(int t,int qp,float str){ // motion-compensated denoise of a reference frame's source
+  Pic*a=srcpic(t);float sig=(qp-2)*(qp-2)*9.0f;if(qp<4)return;float*A[3],*B[3];for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);A[pl]=malloc(n*4);B[pl]=malloc(n*4);for(int i=0;i<n;i++){A[pl][i]=S[pl][i];B[pl][i]=1;}}
+  static const float RS[5]={0,0.85f,0.57f,0.41f,0.33f};
+  for(int d=-4;d<=4;d++){if(!d||t+d<0||t+d>=N)continue;Pic*b=srcpic(t+d);BM*m=mfield(a,b,8);
+    for(int by=0;by<H/8;by++)for(int bx=0;bx<W/8;bx++){BM*v=&m[by*(W/8)+bx];float e=v->c/64.0f/4;/* mean error, 8-bit */float bw=e<2?1.0f:e<4?0.8f:e<8?0.5f:0.2f;
+      const pel*q=sph(b,v->x,v->y,bx*8,by*8);int s=a->st[0];float k=str*0.4f*RS[AB(d)]*bw;
+      for(int j=0;j<8;j++)for(int i=0;i<8;i++){int o=(by*8+j)*W+bx*8+i;float r=(q[j*s+i]+8)>>4,df=r-S[0][o],w=k*expf(-df*df/(2*sig));A[0][o]+=w*r;B[0][o]+=w;}
+      int s1=a->st[1];int mx=v->x,my=v->y;const int*fx=CF[mx&7],*fy=CF[my&7];
+      for(int pl=1;pl<3;pl++){const pel*c=b->p[pl]+(by*4+(my>>3))*s1+bx*4+(mx>>3);for(int j=0;j<4;j++)for(int i=0;i<4;i++){int u=0;for(int g=0;g<4;g++){int z=0;for(int l=0;l<4;l++)z+=fx[l]*c[(j+g-1)*s1+i+l-1];u+=fy[g]*z;}
+        int o=(by*4+j)*(W/2)+bx*4+i;float r=(u+2048)>>12,df=r-S[pl][o],w=str*0.55f*RS[AB(d)]*bw*expf(-df*df/(2*sig));A[pl][o]+=w*r;B[pl][o]+=w;}}}
+    free(m);}
+  for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int i=0;i<n;i++)S[pl][i]=clip10((int)(A[pl][i]/B[pl][i]+0.5f));free(A[pl]);free(B[pl]);}}
+// how much later frames reuse each 16x16 block, propagated backwards along motion
+static float**IMP;
+static void importance(Sch*s,int k){int w=W/16,h=H/16,n=w*h;IMP=calloc(N,sizeof*IMP);for(int i=0;i<N;i++)IMP[i]=calloc(n,4);float*ic=malloc(n*4);
+  for(int i=k-1;i>=0;i--){int t=s[i].poc;Pic*a=srcpic(t);int st=a->st[0];
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){const pel*p=a->p[0]+y*16*st+x*16;int m=0,dc=0,hz=0,vt=0;for(int j=0;j<16;j++)for(int q=0;q<16;q++)m+=p[j*st+q];m=(m+128)>>8;for(int j=0;j<16;j++)for(int q=0;q<16;q++){int v=p[j*st+q];dc+=AB(v-m);hz+=AB(v-p[j*st-1]);vt+=AB(v-p[q-st]);}ic[y*w+x]=MIN(dc,MIN(hz,vt))+64;}
+    if(s[i].lo>=0){BM*m0=mfield(a,srcpic(s[i].lo),16),*m1=s[i].hi>=0?mfield(a,srcpic(s[i].hi),16):0;
+      for(int b=0;b<n;b++){int c0=m0[b].c,c1=m1?m1[b].c:1<<30;float c=MIN(c0,c1);int bi=m1&&AB(c0-c1)<0.25f*c; if(bi)c*=0.8f;
+        float fr=1-c/ic[b];if(fr<=0)continue;float amt=(IMP[t][b]+ic[b])*fr;
+        for(int r=0;r<2;r++){BM*M=r?m1:m0;if(!M||(!bi&&(r?c1>=c0:c0>c1)))continue;float am=bi?amt*0.5f:amt;float*D=IMP[r?s[i].hi:s[i].lo];
+          float px=(b%w)+M[b].x/64.0f,py=(b/w)+M[b].y/64.0f;int ix=(int)floorf(px),iy=(int)floorf(py);float fx=px-ix,fy=py-iy;
+          for(int q=0;q<4;q++){int X=ix+(q&1),Y=iy+(q>>1);if(X>=0&&Y>=0&&X<w&&Y<h)D[Y*w+X]+=am*(q&1?fx:1-fx)*(q>>1?fy:1-fy);}}}
+      free(m0);free(m1);}
+    for(int b=0;b<n;b++)IMP[t][b]=log2f((IMP[t][b]+ic[b])/ic[b]);}
+  free(ic);}
 int main(int ac_,char**v){
   if(ac_<7){fprintf(stderr,"murkenc in.yuv W H frames qp out.murk [recon.yuv] [key=value ...]\n");return 2;}
   W=atoi(v[2]);H=atoi(v[3]);N=atoi(v[4]);int bq=atoi(v[5]);char*rec=0;int verbose=0;
   for(int i=7;i<ac_;i++){char*e=strchr(v[i],'=');if(!e){rec=v[i];continue;}double q=atof(e+1);
     #define K(s) !strncmp(v[i],s"=",strlen(s)+1)
-    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;
+    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
     if(K("qoff")){int k=0;for(char*p=strtok(e+1,",");p&&k<8;p=strtok(0,","))QOFF[k++]=atoi(p);}}
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
   init_all();size_t fs=(size_t)W*H*3/2;srcb=malloc(fs*N);FILE*f=fopen(v[1],"rb");if(!f||fread(srcb,1,fs*N,f)!=fs*N){fprintf(stderr,"cannot read input\n");return 1;}fclose(f);
   for(int i=0;i<3;i++)S[i]=malloc((size_t)W*H*2);Codec*C=codec_new();
   uint8_t hd[10]={'M','R','K',1,W/64,H/64,N&255,N>>8,bq,(uint8_t)CQ};for(int i=0;i<10;i++)put(&C->c,hd[i]);enc_start(&C->c);
   uint8_t*out=rec?malloc(fs*N):0;Sch s[4096];int k=sched(s);
+  SP=calloc(N,sizeof*SP);SU=calloc(N,sizeof*SU);if(TPL>0)importance(s,k);
   for(int i=0;i<k;i++){clock_t t0=clock();size_t p0=C->c.pos;frame_begin(C,&s[i]);uint8_t*q=srcb+s[i].poc*fs;for(int pl=0;pl<3;pl++){int n=(W*H)>>(pl?2:0);for(int j=0;j<n;j++)S[pl][j]=q[j]<<2;q+=n;}
     int off=C->intra_only?IQ:QOFF[MIN(s[i].layer,7)];off=MAX(off,-2)+2; num(&C->c,E_HDR,s[i].layer,off);set_qp(C,bq+off,CQ);
-    lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=sqrtf(lam);
-    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);PL p;MvP mp={.ok=0};Hist h0=C->h;search(C,x,y,SB,SB,0,&p,mp,1e30f);
+    lam=LAMK*C->step*C->step*0.26f*(C->intra_only?0.85f:s[i].layer>1?1.1f:1.0f);slam=sqrtf(lam);float fl=lam;pel*org[3];
+    if(TF>0&&s[i].layer<=2){for(int pl=0;pl<3;pl++){size_t n=(size_t)((W*H)>>(pl?2:0))*2;org[pl]=malloc(n);memcpy(org[pl],S[pl],n);}tfilter(s[i].poc,C->qp,TF*(s[i].layer==0?1.5f:s[i].layer==1?0.95f:0.6f));}
+    float im[1024],av=0;if(TPL>0){int ns=0;for(int y=0;y<H/64;y++)for(int x=0;x<W/64;x++){float a=0;for(int j=0;j<16;j++)a+=IMP[s[i].poc][(y*4+j/4)*(W/16)+x*4+j%4];im[ns++]=a/16;av+=a/16;}av/=ns;}
+    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);int dq=TPL>0?(int)lrintf(-TPL*(im[(y/64)*(W/64)+x/64]-av)):0;sb_qp(C,&dq);lam=fl*powf(2,dq/3.0f);slam=sqrtf(lam);PL p;MvP mp={.ok=0};Hist h0=C->h;search(C,x,y,SB,SB,0,&p,mp,1e30f);
       Info g[64];for(int j=0;j<8;j++)memcpy(g+j*8,G(C,x,y+j*8),8*sizeof(Info));cleardone(C,x,y,SB,SB);C->h=h0;int z=0;emit(C,&p,&z,x,y,SB,SB,0,g);}
+    lam=fl;slam=sqrtf(lam);if(TF>0&&s[i].layer<=2)for(int pl=0;pl<3;pl++){memcpy(S[pl],org[pl],(size_t)((W*H)>>(pl?2:0))*2);free(org[pl]);}
     if(!nodb)deblock(C);int m=0;Alf a;memset(&a,0,sizeof a);if(!noalf)alf_choose(C,&m,&a);alf_syntax(C,&m,&a);alf_apply(C,m,&a);frame_end(C);
     if(verbose){double e=0;for(int y=0;y<H;y++)for(int x=0;x<W;x++){int d=C->cur->p[0][y*C->cur->st[0]+x]-S[0][y*W+x];e+=d*d;}fprintf(stderr,"poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n",s[i].poc,s[i].layer,C->qp,C->c.pos-p0,10*log10(1023.0*1023*W*H/e),m,(double)(clock()-t0)/CLOCKS_PER_SEC);}
     if(rec){uint8_t*o=out+s[i].poc*fs;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}}}

@@ -4,7 +4,7 @@ enum {E_SPLIT,E_BT,E_SKIP,E_MIDX,E_INTRA,E_MERGE,E_BI,E_REF,E_MVZ,E_MVN,E_TXS,E_
 typedef struct {int nf; uint8_t map[25]; int16_t c[25][12]; int con[2]; int16_t cc[2][6];} Alf;
 typedef struct {Mot m[6];int n;} Hist;
 typedef struct {
-  Coder c; Pic*dpb[256]; int nd; Pic*cur; Pic*ref[NREF]; int nr; int intra_only,layer,qp; float step,stepc;
+  Coder c; Pic*dpb[256]; int nd; Pic*cur; Pic*ref[NREF]; int nr; int intra_only,layer,qp,cq; float step,stepc;
   Info*g; int16_t L[3][SB*SB]; Hist h; uint8_t*ev,*eh; Alf alf[4]; int nalf; uint8_t*alfsb[3];
 } Codec;
 #define G(C,x,y) (&(C)->g[((y)>>3)*GW+((x)>>3)])
@@ -253,13 +253,15 @@ static int sched(Sch*s){int n=0;s[n++]=(Sch){0,0,-1,-1};
 static Pic*find(Codec*C,int poc){for(int i=0;i<C->nd;i++)if(C->dpb[i]->poc==poc)return C->dpb[i];return 0;}
 static void frame_begin(Codec*C,Sch*s){
   C->cur=pic_new();C->cur->poc=s->poc;C->cur->layer=s->layer;C->layer=s->layer;C->intra_only=s->lo<0;C->h.n=0;C->nr=0;
-  // drop pictures more than two groups old
-  for(int i=0;i<C->nd;)if(C->dpb[i]->poc<s->poc-2*GOP){pic_free(C->dpb[i]);C->dpb[i]=C->dpb[--C->nd];}else i++;
+  // keep only recent pictures
+  for(int i=0;i<C->nd;)if(C->dpb[i]->poc<s->poc-GOP-8){pic_free(C->dpb[i]);C->dpb[i]=C->dpb[--C->nd];}else i++;
   if(!C->intra_only){C->ref[C->nr++]=find(C,s->lo);if(s->hi>=0)C->ref[C->nr++]=find(C,s->hi);
     while(C->nr<NREF){Pic*b=0;int bs=1<<30;for(int i=0;i<C->nd;i++){Pic*p=C->dpb[i];int u=0;for(int j=0;j<C->nr;j++)u|=C->ref[j]==p;if(u)continue;int sc=AB(p->poc-s->poc)*8+p->layer*4;if(sc<bs||(sc==bs&&p->poc<b->poc)){bs=sc;b=p;}}if(!b)break;C->ref[C->nr++]=b;}
     for(int i=0;i<C->nr;i++)phases(C->dpb,C->nd,C->ref[i]);}
   for(int i=0;i<GW*GH;i++)C->g[i].done=0;}
-static void set_qp(Codec*C,int qp,int cq){C->qp=qp;C->cur->qp=qp;C->step=qstep(qp);C->stepc=qstep(qp+cq);}
+static void set_qp(Codec*C,int qp,int cq){C->qp=qp;C->cq=cq;C->cur->qp=qp;C->step=qstep(qp);C->stepc=qstep(qp+cq);}
+static void sb_qp(Codec*C,int*d){ // quality change for this 64x64 area
+  *d=snum(&C->c,18,*d);*d=clampi(*d,-12,12);C->step=qstep(C->qp+*d);C->stepc=qstep(C->qp+*d+C->cq);}
 static void frame_end(Codec*C){Pic*f=C->cur;
   for(int k=0;k<GW*GH;k++){Info*I=&C->g[k];TMv*t=&f->tm[k];t->dpoc=0;if(!I->intra){int i=0;t->mv[0]=I->m.mv[i][0];t->mv[1]=I->m.mv[i][1];t->dpoc=C->ref[I->m.ref[i]]->poc-f->poc;}}
   extend(f);C->dpb[C->nd++]=f;}

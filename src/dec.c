@@ -13,7 +13,7 @@ int main(int c,char**v){
   Codec*C=codec_new();C->c.buf=b;C->c.len=n;C->c.pos=10;dec_start(&C->c);
   uint8_t*out=malloc((size_t)W*H*3/2*N);Sch s[4096];int k=sched(s);
   for(int i=0;i<k;i++){frame_begin(C,&s[i]);int dq=num(&C->c,E_HDR,s[i].layer,0);set_qp(C,bq+dq,cq);
-    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);sbdec(C,x,y,SB,SB,0);}
+    for(int y=0;y<H;y+=SB)for(int x=0;x<W;x+=SB){memset(C->L,0,sizeof C->L);int q=0;sb_qp(C,&q);sbdec(C,x,y,SB,SB,0);}
     deblock(C);int m=0;Alf a;memset(&a,0,sizeof a);alf_syntax(C,&m,&a);alf_apply(C,m,&a);frame_end(C);
     uint8_t*o=out+(size_t)s[i].poc*W*H*3/2;for(int pl=0;pl<3;pl++){int w=W>>(pl>0),h=H>>(pl>0);for(int y=0;y<h;y++)for(int x=0;x<w;x++)*o++=clampi((C->cur->p[pl][y*C->cur->st[pl]+x]+2)>>2,0,255);}
     if(C->c.pos>C->c.len+8){fprintf(stderr,"truncated or damaged stream\n");return 1;}}
