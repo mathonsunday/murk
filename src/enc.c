@@ -257,7 +257,7 @@ int main(int ac_,char**v){
   W=atoi(v[2]);H=atoi(v[3]);N=atoi(v[4]);int bq=atoi(v[5]);char*rec=0;int verbose=0;
   for(int i=7;i<ac_;i++){char*e=strchr(v[i],'=');if(!e){rec=v[i];continue;}double q=atof(e+1);
     #define K(s) !strncmp(v[i],s"=",strlen(s)+1)
-    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("snow"))SNOW=q;if(K("sna"))SNA=q;if(K("snt"))SNT=q;if(K("nmr"))NMR=q;if(K("mcut"))MCUT=q;if(K("ml"))ML=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
+    if(K("lam"))LAMK=q;if(K("cq"))CQ=q;if(K("iq"))IQ=q;if(K("noalf"))noalf=q;if(K("nodb"))nodb=q;if(K("nobt"))nobt=q;if(K("fast"))FAST=q;if(K("v"))verbose=q;if(K("snow"))SNOW=q;if(K("snq"))SNQ=q;if(K("sna"))SNA=q;if(K("snt"))SNT=q;if(K("nmr"))NMR=q;if(K("mcut"))MCUT=q;if(K("ml"))ML=q;if(K("tf"))TF=q;if(K("tpl"))TPL=q;
     if(K("qoff")){int k=0;for(char*p=strtok(e+1,",");p&&k<8;p=strtok(0,","))QOFF[k++]=atoi(p);}}
   if(W%64||H%64){fprintf(stderr,"size must be a multiple of 64\n");return 2;}
   if(getenv("MURK_PRIOR")&&!prior_load(getenv("MURK_PRIOR"))){fprintf(stderr,"bad statistics file\n");return 1;}

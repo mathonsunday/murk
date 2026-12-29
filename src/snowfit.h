@@ -1,5 +1,5 @@
 // Encoder side of marine snow: find specks, follow them, keep those that should save more bits than they cost.
-static float SNA=3.0f,SNT=1.0f; static int SNV=0;
+static float SNA=3.0f,SNT=1.0f; static float SNQ=0.5f; static int SNV=0;
 static pel*RY;                 // luma with the specks found so far removed
 static float SL;               // squared error worth one bit
 static inline float fb(float e){return e<=0?0:SNA*log2f(1+e/(SNA*SL));} // rough bits the block coder spends on a speck of this energy
@@ -29,10 +29,12 @@ static int find_seeds(Seed**out,float emin){int cap=1<<16,n=0;Seed*S0=malloc(cap
   free(tmp);free(cg);free(bx);free(E);free(mk);qsort(S0,n,sizeof(Seed),seedcmp);*out=S0;return n;}
 static int amp_idx(float a){return clampi((int)lrintf(4*log2f(MAX(a,1)/6)),0,NAM-1);}
 #define CELL 64
+static uint8_t*DEAD; // places already tried and rejected, so the same object isn't retried in every frame
 static float*VF; // last known drift per area and frame: vx, vy, weight
 static void vf_get(int t,float x,float y,float*vx,float*vy,float*w){*vx=*vy=*w=0;int cx=clampi((int)x/CELL,0,W/CELL-1),cy=clampi((int)y/CELL,0,H/CELL-1);float n=0;for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)for(int k=-1;k<=1;k++){int X=cx+i,Y=cy+j,T=t+k;if(X<0||Y<0||T<0||X>=W/CELL||Y>=H/CELL||T>=N)continue;float*v=VF+3*(((size_t)T*(H/CELL)+Y)*(W/CELL)+X);*vx+=v[0];*vy+=v[1];n+=v[2];}if(n>0){*vx/=n;*vy/=n;*w=n;}}
 static int fit_speck(const Seed*z,Speck*P){
   float px[4096],py[4096],pe[4096],pa[4096];if(N>4096)return 0;int t=z->t,sg=z->sg;float x=z->x,y=z->y,a,e=refine(t,&x,&y,sg,&a);if(e<.6f*z->e)return 0;
+  {float s=SGV[sg];int r=(int)(2.5f*s)+2,n=0;float a1=0,a2=0;const pel*p=RY+(size_t)t*W*H;for(int j=MAX(0,z->y-r);j<=MIN(H-1,z->y+r);j++)for(int i=MAX(0,z->x-r);i<=MIN(W-1,z->x+r);i++){float v=p[j*W+i];a1+=v;a2+=v*v;n++;}if(e<.6f*SNQ*(a2-a1*a1/n))return 0;}
   for(int k=-1;k<=1;k+=2){while(sg+k>=0&&sg+k<NSG){float X=x,Y=y,A,E=refine(t,&X,&Y,sg+k,&A);if(E<=e)break;e=E;x=X;y=Y;a=A;sg+=k;}}
   float s=SGV[sg];px[t]=x;py[t]=y;pe[t]=e;pa[t]=a;int lo=t,hi=t;float v0x=0,v0y=0;
   for(int dir=1;dir>=-1;dir-=2){float X=x,Y=y,A=a,vx=v0x,vy=v0y,w;int known=dir<0&&hi>t,miss=0,last=t;
@@ -43,7 +45,7 @@ static int fit_speck(const Seed*z,Speck*P){
       float E=refine(u,&bx,&by,sg,&ba);if(E<.12f*pe[t]||E<1.0f*SL){miss++;px[u]=cx;py[u]=cy;pe[u]=0;pa[u]=A;continue;}
       float nx=(bx-X)/g,ny=(by-Y)/g;if(known){vx=.6f*vx+.4f*nx;vy=.6f*vy+.4f*ny;}else{vx=nx;vy=ny;}if(last==t&&dir>0){v0x=nx;v0y=ny;}known=1;
       px[u]=X=bx;py[u]=Y=by;pe[u]=E;pa[u]=A=.7f*A+.3f*ba;pa[u]=ba;last=u;miss=0;if(dir>0)hi=u;else lo=u;}}
-  int n=hi-lo+1;if(n<3)return 0;
+  int n=hi-lo+1;for(int u=lo;u<=hi;u++){int X=(int)(px[u]+.5f),Y=(int)(py[u]+.5f);if(pe[u]>0)for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)if(X+i>=0&&Y+j>=0&&X+i<W&&Y+j<H)DEAD[((size_t)u*H+Y+j)*W+X+i]=1;}if(n<3)return 0;
   // smooth corner positions, then choose corners by dynamic programming
   float qx[4096],qy[4096],qa[4096];for(int u=lo;u<=hi;u++){float sw=0,st=0,stt=0,sx=0,sy=0,sxt=0,syt=0,sa=0;for(int k=MAX(lo,u-3);k<=MIN(hi,u+3);k++){float w=pe[k]>0?1:.01f,d=k-u;sw+=w;st+=w*d;stt+=w*d*d;sx+=w*px[k];sy+=w*py[k];sxt+=w*d*px[k];syt+=w*d*py[k];sa+=w*pa[k];}
     float D=sw*stt-st*st;if(D>1e-3f){qx[u]=(stt*sx-st*sxt)/D;qy[u]=(stt*sy-st*syt)/D;}else{qx[u]=sx/sw;qy[u]=sy/sw;}qa[u]=sa/sw;}
@@ -59,17 +61,17 @@ static int fit_speck(const Seed*z,Speck*P){
   int st[KMAX],k=0,i=R-1,first=1;st[k++]=i;while(i>0){int g=SLEN[l];int j;if(first){j=-1;for(int q=0;q<R;q++)if(MIN(g,R-1-q)==R-1-q&&(l==0||SLEN[l-1]<R-1-q)&&dc[q][df[i][l]]<1e29f){/* last piece may be cut short: pick the start whose cost matches */int A=lo+q,B=lo+i,len=i-q;float ax=QP(qx[A])*.5f,ay=QP(qy[A])*.5f,bx=QP(qx[B])*.5f,by=QP(qy[B])*.5f,c=0;(void)ax;(void)ay;(void)bx;(void)by;(void)c;(void)len;if(j<0||dc[q][df[i][l]]<dc[j][df[i][l]])j=q;}first=0;if(j<0)return 0;}else j=i-g;if(j<0)return 0;l=df[i][l];i=j;if(k>=KMAX)return 0;st[k++]=i;}
   Speck p;memset(&p,0,sizeof p);p.t0=lo;p.n=n;p.sg=sg;p.nk=k;for(int q=0;q<k;q++){int u=lo+st[k-1-q];p.kt[q]=u;p.kx[q]=clampi(QP(qx[u]),-60,2*W+60);p.ky[q]=clampi(QP(qy[u]),-60,2*H+60);p.ka[q]=amp_idx(qa[u]);if(q&&AB(p.ka[q]-p.ka[q-1])==1)p.ka[q]=p.ka[q-1];}
   // what the quantised speck really removes, frame by frame
-  float gain=0,cost=27;for(int q=1;q<k;q++){int len=p.kt[q]-p.kt[q-1];float ux,uy;if(q>1){int g=p.kt[q-1]-p.kt[q-2];ux=(float)(p.kx[q-1]-p.kx[q-2])*len/g;uy=(float)(p.ky[q-1]-p.ky[q-2])*len/g;}else{ux=2*vx0*len;uy=2*vy0*len;}cost+=3.5f+(p.ka[q]!=p.ka[q-1]?3:0)+(1.2f+1.7f*log2f(1+fabsf(p.kx[q]-p.kx[q-1]-ux)))+(1.2f+1.7f*log2f(1+fabsf(p.ky[q]-p.ky[q-1]-uy)));}
+  float gain=0,cost=27,ev=0,ex=0;for(int q=1;q<k;q++){int len=p.kt[q]-p.kt[q-1];float ux,uy;if(q>1){int g=p.kt[q-1]-p.kt[q-2];ux=(float)(p.kx[q-1]-p.kx[q-2])*len/g;uy=(float)(p.ky[q-1]-p.ky[q-2])*len/g;}else{ux=2*vx0*len;uy=2*vy0*len;}cost+=3.5f+(p.ka[q]!=p.ka[q-1]?3:0)+(1.2f+1.7f*log2f(1+fabsf(p.kx[q]-p.kx[q-1]-ux)))+(1.2f+1.7f*log2f(1+fabsf(p.ky[q]-p.ky[q-1]-uy)));}
   static __thread int*D;if(!D)D=calloc(W*H,sizeof(int));
-  for(int u=lo;u<=hi;u++){int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+2,x0=MAX(0,X-r),x1=MIN(W-1,X+r),y0=MAX(0,Y-r),y1=MIN(H-1,Y+r);if(x1<=x0||y1<=y0)continue;speck_draw(&p,u,D);const pel*q=RY+(size_t)u*W*H;float ss=0,sv=0,s1=0,v1=0;int c=0;
-    for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){float d=D[j*W+i]/64.f,v=q[j*W+i];ss+=d*d;sv+=d*v;s1+=d;v1+=v;c++;D[j*W+i]=0;}
-    float de=2*(sv-s1*v1/c)-(ss-s1*s1/c),e0=MAX(pe[u],de);if(pe[u]<=0)e0=MAX(0,de);gain+=de>0?fb(e0)-fb(e0-de):-fb(-de);}
-  if(gain<SNT*cost)return 0;
+  for(int u=lo;u<=hi;u++){int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+2,x0=MAX(0,X-r),x1=MIN(W-1,X+r),y0=MAX(0,Y-r),y1=MIN(H-1,Y+r);if(x1<=x0||y1<=y0)continue;speck_draw(&p,u,D);const pel*q=RY+(size_t)u*W*H;float ss=0,sv=0,s1=0,v1=0,vv=0;int c=0;
+    for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){float d=D[j*W+i]/64.f,v=q[j*W+i];ss+=d*d;sv+=d*v;s1+=d;v1+=v;vv+=v*v;c++;D[j*W+i]=0;}
+    float de=2*(sv-s1*v1/c)-(ss-s1*s1/c);ev+=vv-v1*v1/c;ex+=de;float e0=MAX(pe[u],de);if(pe[u]<=0)e0=MAX(0,de);gain+=de>0?fb(e0)-fb(e0-de):-fb(-de);}
+  if(gain<SNT*cost||ex<SNQ*ev)return 0; // the speck must explain most of what stands out from its surroundings
   for(int u=lo;u<=hi;u++){speck_draw(&p,u,D);int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+2;pel*q=RY+(size_t)u*W*H;for(int j=MAX(0,Y-r);j<=MIN(H-1,Y+r);j++)for(int i=MAX(0,X-r);i<=MIN(W-1,X+r);i++){q[j*W+i]-=(D[j*W+i]+32)>>6;D[j*W+i]=0;}
     if(u>lo&&pe[u]>0&&pe[u-1]>0){int cx=clampi((int)px[u]/CELL,0,W/CELL-1),cy=clampi((int)py[u]/CELL,0,H/CELL-1);float*v=VF+3*(((size_t)u*(H/CELL)+cy)*(W/CELL)+cx);v[0]+=px[u]-px[u-1];v[1]+=py[u]-py[u-1];v[2]++;}}
   *P=p;return 1;}
 static int speckcmp(const void*a,const void*b){const Speck*p=a,*q=b;return p->t0!=q->t0?p->t0-q->t0:p->ky[0]!=q->ky[0]?p->ky[0]-q->ky[0]:p->kx[0]-q->kx[0];}
 static Speck*snow_fit(int bq,int*np){ // RY must hold the 10-bit source luma
   float st=qstep(bq+6);SL=LAMK*st*st*.26f;int cap=65535,n=0;Speck*P=malloc(sizeof(Speck)*cap);VF=calloc((size_t)N*(W/CELL)*(H/CELL)*3,4);
-  for(int pass=0;pass<2;pass++){Seed*z;int m=find_seeds(&z,3*SL),b=n;for(int i=0;i<m&&n<cap;i++)n+=fit_speck(&z[i],&P[n]);free(z);if(SNV)fprintf(stderr,"snow pass %d: %d seeds, %d specks\n",pass,m,n-b);}
+  for(int pass=0;pass<2;pass++){Seed*z;int m=find_seeds(&z,3*SL),b=n;DEAD=calloc((size_t)N*W,H);for(int i=0;i<m&&n<cap;i++)if(!DEAD[((size_t)z[i].t*H+z[i].y)*W+z[i].x])n+=fit_speck(&z[i],&P[n]);free(z);free(DEAD);if(SNV)fprintf(stderr,"snow pass %d: %d seeds, %d specks\n",pass,m,n-b);}
   qsort(P,n,sizeof(Speck),speckcmp);*np=n;free(VF);return P;}
