@@ -1,5 +1,5 @@
 // Encoder side of marine snow: find specks, follow them, keep those that should save more bits than they cost.
-static float SNA=3.0f,SNT=1.0f; static float SNQ=0.5f; static int SNV=0;
+static float SNA=3.0f,SNT=1.0f; static float SNQ=0.5f; static int SNV=0,SNSH=1;static float SNC=1;
 static pel*RY;                 // luma with the specks found so far removed
 static float SL;               // squared error worth one bit
 static inline float fb(float e){return e<=0?0:SNA*log2f(1+e/(SNA*SL));} // rough bits the block coder spends on a speck of this energy
@@ -60,14 +60,22 @@ static int fit_speck(const Seed*z,Speck*P){
   int l=-1;for(int k=0;k<NLEN;k++)if(l<0||dc[R-1][k]<dc[R-1][l])l=k;if(dc[R-1][l]>=1e29f)return 0;
   int st[KMAX],k=0,i=R-1,first=1;st[k++]=i;while(i>0){int g=SLEN[l];int j;if(first){j=-1;for(int q=0;q<R;q++)if(MIN(g,R-1-q)==R-1-q&&(l==0||SLEN[l-1]<R-1-q)&&dc[q][df[i][l]]<1e29f){/* last piece may be cut short: pick the start whose cost matches */int A=lo+q,B=lo+i,len=i-q;float ax=QP(qx[A])*.5f,ay=QP(qy[A])*.5f,bx=QP(qx[B])*.5f,by=QP(qy[B])*.5f,c=0;(void)ax;(void)ay;(void)bx;(void)by;(void)c;(void)len;if(j<0||dc[q][df[i][l]]<dc[j][df[i][l]])j=q;}first=0;if(j<0)return 0;}else j=i-g;if(j<0)return 0;l=df[i][l];i=j;if(k>=KMAX)return 0;st[k++]=i;}
   Speck p;memset(&p,0,sizeof p);p.t0=lo;p.n=n;p.sg=sg;p.nk=k;for(int q=0;q<k;q++){int u=lo+st[k-1-q];p.kt[q]=u;p.kx[q]=clampi(QP(qx[u]),-60,2*W+60);p.ky[q]=clampi(QP(qy[u]),-60,2*H+60);p.ka[q]=amp_idx(qa[u]);if(q&&AB(p.ka[q]-p.ka[q-1])==1)p.ka[q]=p.ka[q-1];}
+  if(SNSH){ // is it a streak? compare shapes on a few frames
+    static __thread int*D2;if(!D2)D2=calloc(W*H,sizeof(int));float bj=0;int bs=0,bg=sg,ba=0;Speck o=p;
+    for(int g=MAX(0,sg-2);g<=sg;g++)for(int sh=0;sh<NSH;sh++){if(!sh&&g!=sg)continue;p.sg=g;p.sh=sh;float sss=0,ssv=0,J=0;int nf=0;
+      for(int q=0;q<5;q++){int u=lo+(n-1)*q/4;if(pe[u]<=0)continue;int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+6,x0=MAX(0,X-r),x1=MIN(W-1,X+r),y0=MAX(0,Y-r),y1=MIN(H-1,Y+r);if(x1<=x0||y1<=y0)continue;
+        speck_draw(&p,u,D2);const pel*z_=RY+(size_t)u*W*H;float ss=0,sv=0,s1=0,v1=0;int c=0;for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){float d=D2[j*W+i]/64.f,v=z_[j*W+i];ss+=d*d;sv+=d*v;s1+=d;v1+=v;c++;}
+        int R2=speck_r(&p)+1;for(int j=MAX(0,Y-R2);j<=MIN(H-1,Y+R2);j++)for(int i=MAX(0,X-R2);i<=MIN(W-1,X+R2);i++)D2[j*W+i]=0;sss+=ss-s1*s1/c;ssv+=sv-s1*v1/c;nf++;}
+      if(!nf||ssv<=0||sss<=0)continue;J=ssv*ssv/sss;if(J>bj*(sh&&!bs?1.08f:1)){bj=J;bs=sh;bg=g;ba=(int)lrintf(4*log2f(ssv/sss));}}
+    p=o;p.sg=bg;p.sh=bs;if(bs)for(int q=0;q<k;q++)p.ka[q]=clampi(p.ka[q]+ba,0,NAM-1);sg=bg;}
   // what the quantised speck really removes, frame by frame
   float gain=0,cost=27,ev=0,ex=0;for(int q=1;q<k;q++){int len=p.kt[q]-p.kt[q-1];float ux,uy;if(q>1){int g=p.kt[q-1]-p.kt[q-2];ux=(float)(p.kx[q-1]-p.kx[q-2])*len/g;uy=(float)(p.ky[q-1]-p.ky[q-2])*len/g;}else{ux=2*vx0*len;uy=2*vy0*len;}cost+=3.5f+(p.ka[q]!=p.ka[q-1]?3:0)+(1.2f+1.7f*log2f(1+fabsf(p.kx[q]-p.kx[q-1]-ux)))+(1.2f+1.7f*log2f(1+fabsf(p.ky[q]-p.ky[q-1]-uy)));}
   static __thread int*D;if(!D)D=calloc(W*H,sizeof(int));
-  for(int u=lo;u<=hi;u++){int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+2,x0=MAX(0,X-r),x1=MIN(W-1,X+r),y0=MAX(0,Y-r),y1=MIN(H-1,Y+r);if(x1<=x0||y1<=y0)continue;speck_draw(&p,u,D);const pel*q=RY+(size_t)u*W*H;float ss=0,sv=0,s1=0,v1=0,vv=0;int c=0;
-    for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){float d=D[j*W+i]/64.f,v=q[j*W+i];ss+=d*d;sv+=d*v;s1+=d;v1+=v;vv+=v*v;c++;D[j*W+i]=0;}
-    float de=2*(sv-s1*v1/c)-(ss-s1*s1/c);ev+=vv-v1*v1/c;ex+=de;float e0=MAX(pe[u],de);if(pe[u]<=0)e0=MAX(0,de);gain+=de>0?fb(e0)-fb(e0-de):-fb(-de);}
+  for(int u=lo;u<=hi;u++){int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=speck_r(&p),x0=MAX(0,X-r),x1=MIN(W-1,X+r),y0=MAX(0,Y-r),y1=MIN(H-1,Y+r);if(x1<=x0||y1<=y0)continue;speck_draw(&p,u,D);const pel*q=RY+(size_t)u*W*H;float ss=0,sv=0,s1=0,v1=0,vv=0,neg=0;int c=0;
+    for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++){float d=D[j*W+i]/64.f,v=q[j*W+i];ss+=d*d;sv+=d*v;s1+=d;v1+=v;vv+=v*v;c++;if(d>0&&v<d)neg+=v<0?d*d:(d-v)*(d-v);D[j*W+i]=0;}
+    float de=2*(sv-s1*v1/c)-(ss-s1*s1/c);ev+=vv-v1*v1/c;ex+=de;float e0=MAX(pe[u],de);if(pe[u]<=0)e0=MAX(0,de);gain+=de>0?fb(e0)-fb(e0-de):-fb(-de);gain-=SNC*neg/SL;} // pixels pushed below black are lost for good
   if(gain<SNT*cost||ex<SNQ*ev)return 0; // the speck must explain most of what stands out from its surroundings
-  for(int u=lo;u<=hi;u++){speck_draw(&p,u,D);int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=GR[sg]+2;pel*q=RY+(size_t)u*W*H;for(int j=MAX(0,Y-r);j<=MIN(H-1,Y+r);j++)for(int i=MAX(0,X-r);i<=MIN(W-1,X+r);i++){q[j*W+i]-=(D[j*W+i]+32)>>6;D[j*W+i]=0;}
+  for(int u=lo;u<=hi;u++){speck_draw(&p,u,D);int X,Y,A;speck_at(&p,u,&X,&Y,&A);X>>=4;Y>>=4;int r=speck_r(&p);pel*q=RY+(size_t)u*W*H;for(int j=MAX(0,Y-r);j<=MIN(H-1,Y+r);j++)for(int i=MAX(0,X-r);i<=MIN(W-1,X+r);i++){q[j*W+i]-=(D[j*W+i]+32)>>6;D[j*W+i]=0;}
     if(u>lo&&pe[u]>0&&pe[u-1]>0){int cx=clampi((int)px[u]/CELL,0,W/CELL-1),cy=clampi((int)py[u]/CELL,0,H/CELL-1);float*v=VF+3*(((size_t)u*(H/CELL)+cy)*(W/CELL)+cx);v[0]+=px[u]-px[u-1];v[1]+=py[u]-py[u-1];v[2]++;}}
   *P=p;return 1;}
 static int speckcmp(const void*a,const void*b){const Speck*p=a,*q=b;return p->t0!=q->t0?p->t0-q->t0:p->ky[0]!=q->ky[0]?p->ky[0]-q->ky[0]:p->kx[0]-q->kx[0];}

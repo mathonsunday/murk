@@ -3,7 +3,7 @@ import sys,os,subprocess,re; sys.path.insert(0,'tools')
 import numpy as np, bd
 from concurrent.futures import ThreadPoolExecutor
 from clips import *
-F=int(sys.argv[1]); C=DEV if sys.argv[2]=='dev' else sys.argv[2].split(','); K=[[]]+[k.split() for k in sys.argv[3:]]; Q=(20,27,34); B=os.environ.get('B','build')
+F=int(sys.argv[1]); C=DEV if sys.argv[2]=='dev' else sys.argv[2].split(','); K=[[]]+[k.split() for k in sys.argv[3:]]; Q=(17,23,29,35); B=os.environ.get('B','build')
 def one(j):
     n,i,q=j; t=f'{W}/sn_{os.getpid()}_{n}_{i}_{q}'
     r=subprocess.run([B+'/murkenc',f'{W}/{n}.yuv',str(WI),str(HE),str(F),str(q),t+'.m',t+'.r','v=1',*K[i]],check=True,capture_output=True,text=True).stderr
