@@ -154,7 +154,7 @@ def word(x,r,good,bad): return good if r[1]<0 else bad if r[0]>0 else 'No clear 
 def block():
     L=ledger(); e=last(L)
     if not e: return 'No release has been measured yet.'
-    need(filesha(f"{ROOT}/{e['file']}")==e['sha'],f"{e['file']} was changed after it was recorded"); d=json.load(open(f"{ROOT}/{e['file']}")); p=d['plan']; s=d['summary']; pc=lambda x:f'{x:+.0f}%'
+    need(filesha(f"{ROOT}/{e['file']}")==e['sha'],f"{e['file']} was changed after it was recorded"); d=json.load(open(f"{ROOT}/{e['file']}")); p=d['plan']; s=d['summary']; pc=lambda x:f'{round(x):+d}%' if round(x) else '0%'
     o=['Bits needed for equal quality. Negative means murk needs fewer.','','| | Verdict | PSNR | 95% range | SSIM | 95% range |','|---|---|---|---|---|---|']
     for n,c in s.items(): o.append(f"| {n} | {word(c['psnr'],c['psnr_range'],'**Better**','Worse')} | **{pc(c['psnr'])}** | {pc(c['psnr_range'][0])} to {pc(c['psnr_range'][1])} | {pc(c['ssim'])} | {pc(c['ssim_range'][0])} to {pc(c['ssim_range'][1])} |")
     o+=['','| Clip | Group | '+' | '.join(s)+' |','|---'*(2+len(s))+'|']

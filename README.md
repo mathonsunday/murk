@@ -13,7 +13,7 @@ Bits needed for equal quality. Negative means murk needs fewer.
 
 | | Verdict | PSNR | 95% range | SSIM | 95% range |
 |---|---|---|---|---|---|
-| Snow layer, on vs off | No clear difference | **-0%** | -1% to +0% | -1% | -2% to +0% |
+| Snow layer, on vs off | No clear difference | **0%** | -1% to 0% | -1% | -2% to 0% |
 | murk vs libaom (AV1) | Worse | **+19%** | +8% to +26% | +31% | +23% to +39% |
 | murk vs SVT-AV1 | No clear difference | **+9%** | -4% to +17% | +21% | +10% to +31% |
 
@@ -21,25 +21,25 @@ Bits needed for equal quality. Negative means murk needs fewer.
 |---|---|---|---|---|
 | [En direction de la source hydrothermale Tour Eiffel (Ifremer 00700-811](https://commons.wikimedia.org/wiki/File:En_direction_de_la_source_hydrothermale_Tour_Eiffel_(Ifremer_00700-81190).webm) | Deep sea | +1% | +35% | +24% |
 | [Cheminées hydrothermales sur le site Lucky Strike durant la campagne M](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518752).webm) | Deep sea | -3% | +19% | +14% |
-| [Fond abyssal (Ifremer 00701-81314)](https://commons.wikimedia.org/wiki/File:Fond_abyssal_(Ifremer_00701-81314).webm) | Deep sea | +0% | +27% | +21% |
-| [Ex1402-dive06 red animal](https://commons.wikimedia.org/wiki/File:Ex1402-dive06_red_animal.webm) | Deep sea | +0% | +14% | +9% |
-| [OceanGate Titan submersible ocean floor footage](https://commons.wikimedia.org/wiki/File:OceanGate_Titan_submersible_ocean_floor_footage.webm) | Deep sea | -0% | +24% | +12% |
-| [Bathynomus giganteus as seen by remotely operated vehicle (ROV) Deep D](https://commons.wikimedia.org/wiki/File:Bathynomus_giganteus_as_seen_by_remotely_operated_vehicle_(ROV)_Deep_Discoverer_at_a_depth_of_816_meters_at_South_Reed,_Gulf_of_Mexico,_2017-11-30.webm) | Deep sea | +0% | +29% | +10% |
-| [Cheminées hydrothermales sur le site Lucky Strike durant la campagne M](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518759).webm) | Deep sea | -0% | +32% | +27% |
+| [Fond abyssal (Ifremer 00701-81314)](https://commons.wikimedia.org/wiki/File:Fond_abyssal_(Ifremer_00701-81314).webm) | Deep sea | 0% | +27% | +21% |
+| [Ex1402-dive06 red animal](https://commons.wikimedia.org/wiki/File:Ex1402-dive06_red_animal.webm) | Deep sea | 0% | +14% | +9% |
+| [OceanGate Titan submersible ocean floor footage](https://commons.wikimedia.org/wiki/File:OceanGate_Titan_submersible_ocean_floor_footage.webm) | Deep sea | 0% | +24% | +12% |
+| [Bathynomus giganteus as seen by remotely operated vehicle (ROV) Deep D](https://commons.wikimedia.org/wiki/File:Bathynomus_giganteus_as_seen_by_remotely_operated_vehicle_(ROV)_Deep_Discoverer_at_a_depth_of_816_meters_at_South_Reed,_Gulf_of_Mexico,_2017-11-30.webm) | Deep sea | 0% | +29% | +10% |
+| [Cheminées hydrothermales sur le site Lucky Strike durant la campagne M](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518759).webm) | Deep sea | 0% | +32% | +27% |
 | [HPD0084-20020310-105552.3670-SHHD-Front-1920x1080 HDCAM-1o4--NoImpose-](https://commons.wikimedia.org/wiki/File:HPD0084-20020310-105552.3670-SHHD-Front-1920x1080_HDCAM-1o4--NoImpose-Santjordia_pagesi-Dhugal_Lindsay-SEKIJUUJIKURAGE-843m-2ndspecimen-20020310T015552.3670Z-h264.webm) | Deep sea | -2% | -32% | -49% |
-| [Sichel-Kaiserfisch (Pomacanthus maculosus) im Roten Meer, Ägypten DSCF](https://commons.wikimedia.org/wiki/File:Sichel-Kaiserfisch_(Pomacanthus_maculosus)_im_Roten_Meer,_%C3%84gypten_DSCF5841.webm) | Shallow sea | +0% | +11% | +0% |
-| [Red cuttle hunting](https://commons.wikimedia.org/wiki/File:Red_cuttle_hunting.webm) | Shallow sea | +0% | +22% | +7% |
-| [Unidentified near Phuket](https://commons.wikimedia.org/wiki/File:Unidentified_near_Phuket.webm) | Shallow sea | +0% | +22% | +11% |
-| [Mytilus edulis - Moule commune - 001](https://commons.wikimedia.org/wiki/File:Mytilus_edulis_-_Moule_commune_-_001.ogv) | Shallow sea | +0% | +24% | +21% |
-| **Mean** | Deep sea | -0% | +19% | +8% |
-| **Mean** | Shallow sea | +0% | +20% | +10% |
+| [Sichel-Kaiserfisch (Pomacanthus maculosus) im Roten Meer, Ägypten DSCF](https://commons.wikimedia.org/wiki/File:Sichel-Kaiserfisch_(Pomacanthus_maculosus)_im_Roten_Meer,_%C3%84gypten_DSCF5841.webm) | Shallow sea | 0% | +11% | 0% |
+| [Red cuttle hunting](https://commons.wikimedia.org/wiki/File:Red_cuttle_hunting.webm) | Shallow sea | 0% | +22% | +7% |
+| [Unidentified near Phuket](https://commons.wikimedia.org/wiki/File:Unidentified_near_Phuket.webm) | Shallow sea | 0% | +22% | +11% |
+| [Mytilus edulis - Moule commune - 001](https://commons.wikimedia.org/wiki/File:Mytilus_edulis_-_Moule_commune_-_001.ogv) | Shallow sea | 0% | +24% | +21% |
+| **Mean** | Deep sea | 0% | +19% | +8% |
+| **Mean** | Shallow sea | 0% | +20% | +10% |
 
 **Tested:** 12 clips from Wikimedia Commons, 8 deep sea and 4 shallow sea, each 97 frames scaled to 960x512. AV1 encoders: libaom 10-bit at cpu-used 2 and SVT-AV1 8-bit at preset 2. murk ran with its default settings. Every file was decoded by the separate decoder and matched the encoder's picture exactly. Codec version `84ca391`, chosen and frozen before these clips were downloaded. Verdicts use the 95% range of the mean PSNR difference.
 
 | Round | Version | Outcome |
 |---|---|---|
 | 1 | `88e1a8f` | closed without a result: on one very grainy clip, murk's fixed quality settings did not reach the quality AV1 did, so the two could not be compared; the tool now adds settings when a clip needs them |
-| 2 | `84ca391` | Snow layer, on vs off -0%, murk vs libaom (AV1) +19%, murk vs SVT-AV1 +9% |
+| 2 | `84ca391` | Snow layer, on vs off 0%, murk vs libaom (AV1) +19%, murk vs SVT-AV1 +9% |
 <!-- end of results -->
 
 ## What we learned
