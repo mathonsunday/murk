@@ -52,11 +52,11 @@ edit('release/plan.json','"a": 2','"a": 1'); refused('changing the plan after th
 refused('starting a new draw while one is open',X.preflight,'round is open')
 X.encode=enc; BAD.add(sorted(first)[0]); X.run(); BAD.clear(); L=X.ledger(); res=L[-1]
 assert 'c0' not in seen,'a used clip was drawn'; assert first<set(res['clips']) and len(res['clips'])==5,res; ok+=1; print('works: interrupted round resumed; unusable clip replaced and still used up')
-t=open(T+'/README.md').read(); assert '**Better**' in t and '-20%' in t; X.verify(); ok+=1; print('works: README written from the result')
+t=open(T+'/README.md').read(); assert '**Yes.**' in t and '20% smaller' in t; X.verify(); ok+=1; print('works: README written from the result')
 SHORT.add('c1'); LOW[0]=2; S=X.encode('',plan,['c1','c2']); assert X.short(S,plan,['c1','c2'])==['c1']; M=X.measure('',plan,['c1','c2']); assert not X.short(M,plan,['c1','c2']) and {s['q'] for s in M if s['clip']=='c2'}=={1,2,3,4}; ok+=1; print('works: settings added only for the clip that needs them')
 LOW[0]=40; refused('publishing a comparison that does not exist',lambda:X.summarise(X.measure('',plan,['c1']),dict(plan,groups=dict(a=1)),[dict(id='c1',group='a')]),'do not overlap'); SHORT.clear()
 # misreporting
-edit('README.md','-20%','-35%'); refused('editing a published number',lambda:r('git','commit','-qam','x'),'differ from the recorded'); undo()
+edit('README.md','20% smaller','35% smaller'); refused('editing a published number',lambda:r('git','commit','-qam','x'),'differ from the recorded'); undo()
 edit('README.md','# test','# test\nSaves 35% on the best clip.'); refused('quoting a number outside the results',lambda:r('git','commit','-qam','x'),'outside the results'); undo()
 edit(res['file'],'"psnr"','"PSNR"'); refused('editing a recorded result',X.verify,'changed after it was recorded'); undo()
 s=open(T+'/release/ledger.jsonl').read().splitlines(); open(T+'/release/ledger.jsonl','w').write(s[0]+'\n'); refused('deleting a round from the ledger',X.verify,'lost or changed'); undo()
@@ -65,5 +65,5 @@ r('git','branch','-f','main'); r('git','checkout','-q','main'); X.verify(); edit
 # a second round
 G[0]=1.1; before=set(X.used(X.ledger()))
 refused('a new round without enough unseen clips',X.run,'unused clips left')
-pool+=[dict(p,id='n'+p['id']) for p in pool]; json.dump(pool,open(T+'/release/pool.json','w')); commit(); X.run(); assert not before&set(X.ledger()[-1]['clips']); t=open(T+'/README.md').read(); assert 'Worse' in t and '| 1 |' in t and '| 2 |' in t; ok+=1; print('works: second round uses new clips, and the README shows both rounds')
+pool+=[dict(p,id='n'+p['id']) for p in pool]; json.dump(pool,open(T+'/release/pool.json','w')); commit(); X.run(); assert not before&set(X.ledger()[-1]['clips']); t=open(T+'/README.md').read(); assert 'made things worse' in t and '- Round 1 ' in t and '- Round 2 ' in t; ok+=1; print('works: second round uses new clips, and the README shows both rounds')
 print(ok,'of',ok,'behave'); shutil.rmtree(T)

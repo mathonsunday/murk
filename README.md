@@ -9,37 +9,56 @@ murk is a video codec for underwater footage, written from scratch in about 900 
 ## Does designing for underwater video help?
 
 <!-- results: written by tools/release.py, do not edit -->
-Bits needed for equal quality. Negative means murk needs fewer.
+**No, not in this test.** murk's one underwater feature is storing drifting specks separately. Across 12 new underwater clips, turning it on made no real difference to file size. The most it saved on any clip was 3% (hydrothermal vent with drifting specks).
 
-| | Verdict | PSNR | 95% range | SSIM | 95% range |
-|---|---|---|---|---|---|
-| Snow layer, on vs off | No clear difference | **0%** | -1% to 0% | -1% | -2% to 0% |
-| murk vs libaom (AV1) | Worse | **+19%** | +8% to +26% | +31% | +23% to +39% |
-| murk vs SVT-AV1 | No clear difference | **+9%** | -4% to +17% | +21% | +10% to +31% |
+For comparison, AV1 is a widely used modern video format, and these are two programs that make AV1 files. At the same picture quality:
 
-| Clip | Group | Snow layer, on vs off | murk vs libaom (AV1) | murk vs SVT-AV1 |
+- murk's files were **19% bigger** than libaom's on average.
+- murk's files were **9% bigger** than SVT-AV1's on average, but clips varied too much to call that a real difference.
+
+Against libaom, murk's best clip was 32% smaller (jellyfish dive, mostly plain blue water) and its worst was 35% bigger (rocky seafloor near the Eiffel Tower vent).
+
+<details><summary>Every clip</summary>
+
+File size at the same picture quality.
+
+| Clip | Specks stored separately, vs not | murk vs libaom | murk vs SVT-AV1 |
+|---|---|---|---|
+| **Deep sea, average** | **the same size** | **19% bigger** | **8% bigger** |
+| [Rocky seafloor near the Eiffel Tower vent](https://commons.wikimedia.org/wiki/File:En_direction_de_la_source_hydrothermale_Tour_Eiffel_(Ifremer_00700-81190).webm) | 1% bigger | 35% bigger | 24% bigger |
+| [Hydrothermal vent with drifting specks](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518752).webm) | 3% smaller | 19% bigger | 14% bigger |
+| [Boulders on the deep seafloor](https://commons.wikimedia.org/wiki/File:Fond_abyssal_(Ifremer_00701-81314).webm) | the same size | 27% bigger | 21% bigger |
+| [Red animal on the seafloor](https://commons.wikimedia.org/wiki/File:Ex1402-dive06_red_animal.webm) | the same size | 14% bigger | 9% bigger |
+| [Seafloor beside the Titan submersible wreck](https://commons.wikimedia.org/wiki/File:OceanGate_Titan_submersible_ocean_floor_footage.webm) | the same size | 24% bigger | 12% bigger |
+| [Giant isopod on sand](https://commons.wikimedia.org/wiki/File:Bathynomus_giganteus_as_seen_by_remotely_operated_vehicle_(ROV)_Deep_Discoverer_at_a_depth_of_816_meters_at_South_Reed,_Gulf_of_Mexico,_2017-11-30.webm) | the same size | 29% bigger | 10% bigger |
+| [Hydrothermal vent, orange rock](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518759).webm) | the same size | 32% bigger | 27% bigger |
+| [Jellyfish dive, mostly plain blue water](https://commons.wikimedia.org/wiki/File:HPD0084-20020310-105552.3670-SHHD-Front-1920x1080_HDCAM-1o4--NoImpose-Santjordia_pagesi-Dhugal_Lindsay-SEKIJUUJIKURAGE-843m-2ndspecimen-20020310T015552.3670Z-h264.webm) | 2% smaller | 32% smaller | 49% smaller |
+| **Shallow sea, average** | **the same size** | **20% bigger** | **10% bigger** |
+| [Angelfish on a reef](https://commons.wikimedia.org/wiki/File:Sichel-Kaiserfisch_(Pomacanthus_maculosus)_im_Roten_Meer,_%C3%84gypten_DSCF5841.webm) | the same size | 11% bigger | the same size |
+| [Red cuttlefish hunting](https://commons.wikimedia.org/wiki/File:Red_cuttle_hunting.webm) | the same size | 22% bigger | 7% bigger |
+| [Feather star on a reef](https://commons.wikimedia.org/wiki/File:Unidentified_near_Phuket.webm) | the same size | 22% bigger | 11% bigger |
+| [Close-up of a mussel](https://commons.wikimedia.org/wiki/File:Mytilus_edulis_-_Moule_commune_-_001.ogv) | the same size | 24% bigger | 21% bigger |
+
+</details>
+
+<details><summary>How it was measured</summary>
+
+12 clips from Wikimedia Commons, 8 deep sea and 4 shallow sea, each 97 frames scaled to 960x512. AV1 encoders: libaom 10-bit at cpu-used 2 and SVT-AV1 8-bit at preset 2. murk ran with its default settings. Every file was decoded by the separate decoder and matched the encoder's picture exactly. This is codec version `84ca391`, frozen before the clips were downloaded.
+
+Quality above means PSNR. SSIM is a second quality measure. The range is where the average would likely fall with a different set of clips (95% bootstrap); a difference counts as real when the PSNR range does not include zero.
+
+| | PSNR | Range | SSIM | Range |
 |---|---|---|---|---|
-| [En direction de la source hydrothermale Tour Eiffel (Ifremer 00700-811](https://commons.wikimedia.org/wiki/File:En_direction_de_la_source_hydrothermale_Tour_Eiffel_(Ifremer_00700-81190).webm) | Deep sea | +1% | +35% | +24% |
-| [Cheminées hydrothermales sur le site Lucky Strike durant la campagne M](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518752).webm) | Deep sea | -3% | +19% | +14% |
-| [Fond abyssal (Ifremer 00701-81314)](https://commons.wikimedia.org/wiki/File:Fond_abyssal_(Ifremer_00701-81314).webm) | Deep sea | 0% | +27% | +21% |
-| [Ex1402-dive06 red animal](https://commons.wikimedia.org/wiki/File:Ex1402-dive06_red_animal.webm) | Deep sea | 0% | +14% | +9% |
-| [OceanGate Titan submersible ocean floor footage](https://commons.wikimedia.org/wiki/File:OceanGate_Titan_submersible_ocean_floor_footage.webm) | Deep sea | 0% | +24% | +12% |
-| [Bathynomus giganteus as seen by remotely operated vehicle (ROV) Deep D](https://commons.wikimedia.org/wiki/File:Bathynomus_giganteus_as_seen_by_remotely_operated_vehicle_(ROV)_Deep_Discoverer_at_a_depth_of_816_meters_at_South_Reed,_Gulf_of_Mexico,_2017-11-30.webm) | Deep sea | 0% | +29% | +10% |
-| [Cheminées hydrothermales sur le site Lucky Strike durant la campagne M](https://commons.wikimedia.org/wiki/File:Chemin%C3%A9es_hydrothermales_sur_le_site_Lucky_Strike_durant_la_campagne_MOMARSAT_2026_(Ifremer_01096-120768_-_518759).webm) | Deep sea | 0% | +32% | +27% |
-| [HPD0084-20020310-105552.3670-SHHD-Front-1920x1080 HDCAM-1o4--NoImpose-](https://commons.wikimedia.org/wiki/File:HPD0084-20020310-105552.3670-SHHD-Front-1920x1080_HDCAM-1o4--NoImpose-Santjordia_pagesi-Dhugal_Lindsay-SEKIJUUJIKURAGE-843m-2ndspecimen-20020310T015552.3670Z-h264.webm) | Deep sea | -2% | -32% | -49% |
-| [Sichel-Kaiserfisch (Pomacanthus maculosus) im Roten Meer, Ägypten DSCF](https://commons.wikimedia.org/wiki/File:Sichel-Kaiserfisch_(Pomacanthus_maculosus)_im_Roten_Meer,_%C3%84gypten_DSCF5841.webm) | Shallow sea | 0% | +11% | 0% |
-| [Red cuttle hunting](https://commons.wikimedia.org/wiki/File:Red_cuttle_hunting.webm) | Shallow sea | 0% | +22% | +7% |
-| [Unidentified near Phuket](https://commons.wikimedia.org/wiki/File:Unidentified_near_Phuket.webm) | Shallow sea | 0% | +22% | +11% |
-| [Mytilus edulis - Moule commune - 001](https://commons.wikimedia.org/wiki/File:Mytilus_edulis_-_Moule_commune_-_001.ogv) | Shallow sea | 0% | +24% | +21% |
-| **Mean** | Deep sea | 0% | +19% | +8% |
-| **Mean** | Shallow sea | 0% | +20% | +10% |
+| Snow layer, on vs off | 0% | -1% to 0% | -1% | -2% to 0% |
+| murk vs libaom (AV1) | +19% | +8% to +26% | +31% | +23% to +39% |
+| murk vs SVT-AV1 | +9% | -4% to +17% | +21% | +10% to +31% |
 
-**Tested:** 12 clips from Wikimedia Commons, 8 deep sea and 4 shallow sea, each 97 frames scaled to 960x512. AV1 encoders: libaom 10-bit at cpu-used 2 and SVT-AV1 8-bit at preset 2. murk ran with its default settings. Every file was decoded by the separate decoder and matched the encoder's picture exactly. Codec version `84ca391`, chosen and frozen before these clips were downloaded. Verdicts use the 95% range of the mean PSNR difference.
+Every round so far:
 
-| Round | Version | Outcome |
-|---|---|---|
-| 1 | `88e1a8f` | closed without a result: on one very grainy clip, murk's fixed quality settings did not reach the quality AV1 did, so the two could not be compared; the tool now adds settings when a clip needs them |
-| 2 | `84ca391` | Snow layer, on vs off 0%, murk vs libaom (AV1) +19%, murk vs SVT-AV1 +9% |
+- Round 1 (`88e1a8f`): closed without a result: on one very grainy clip, murk's fixed quality settings did not reach the quality AV1 did, so the two could not be compared; the tool now adds settings when a clip needs them.
+- Round 2 (`84ca391`): Snow layer, on vs off 0%, murk vs libaom (AV1) +19%, murk vs SVT-AV1 +9%.
+
+</details>
 <!-- end of results -->
 
 ## What we learned

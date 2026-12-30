@@ -149,25 +149,40 @@ def run():
     append(dict(event='result',round=o['round'],commit=o['commit'],codec=o['codec'],clips=sorted({c['id'] for c in keep}|{r['id'] for r in rep}),file=f,sha=filesha(f'{ROOT}/{f}'))); write()
     git('add','release','README.md'); git('commit','-q','-m',f"Round {o['round']}: result"); print(f"\nround {o['round']} published")
 
-# ---- the README section: text and verdicts come from the numbers and the plan, never from me
-def word(x,r,good,bad): return good if r[1]<0 else bad if r[0]>0 else 'No clear difference'
+# ---- the README section: the answer and every sentence follow from the numbers
+def size(x): return f'{abs(round(x))}% '+('smaller' if x<0 else 'bigger') if round(x) else 'the same size'
+def clear(c): return c['psnr_range'][1]<0 or c['psnr_range'][0]>0
 def block():
     L=ledger(); e=last(L)
     if not e: return 'No release has been measured yet.'
-    need(filesha(f"{ROOT}/{e['file']}")==e['sha'],f"{e['file']} was changed after it was recorded"); d=json.load(open(f"{ROOT}/{e['file']}")); p=d['plan']; s=d['summary']; pc=lambda x:f'{round(x):+d}%' if round(x) else '0%'
-    o=['Bits needed for equal quality. Negative means murk needs fewer.','','| | Verdict | PSNR | 95% range | SSIM | 95% range |','|---|---|---|---|---|---|']
-    for n,c in s.items(): o.append(f"| {n} | {word(c['psnr'],c['psnr_range'],'**Better**','Worse')} | **{pc(c['psnr'])}** | {pc(c['psnr_range'][0])} to {pc(c['psnr_range'][1])} | {pc(c['ssim'])} | {pc(c['ssim_range'][0])} to {pc(c['ssim_range'][1])} |")
-    o+=['','| Clip | Group | '+' | '.join(s)+' |','|---'*(2+len(s))+'|']
-    for c in d['clips']: o.append(f"| [{c['title']}]({c['page']}) | {c['group']} | "+' | '.join(pc(v['clips'][c['id']][0]) for v in s.values())+' |')
-    for g in p['groups']: o.append(f'| **Mean** | {g} | '+' | '.join(pc(v['groups'][g]) for v in s.values())+' |')
-    rounds=[x for x in L if x['event']!='used']; o+=['',f"**Tested:** {p['tested']} Codec version `{d['commit'][:7]}`, chosen and frozen before these clips were downloaded. Verdicts use the 95% range of the mean PSNR difference."]
+    need(filesha(f"{ROOT}/{e['file']}")==e['sha'],f"{e['file']} was changed after it was recorded"); d=json.load(open(f"{ROOT}/{e['file']}")); p=d['plan']; s=d['summary']; n=len(d['clips'])
+    names=load('names.json') if os.path.exists(R+'/names.json') else {}; nm=lambda c:names.get(c['id'],c['title']); by={c['id']:nm(c) for c in d['clips']}; low=lambda t:t[0].lower()+t[1:]
+    (_,snow),*rest=s.items(); short=lambda k:k.split(' vs ')[-1].replace(' (AV1)','')
+    # the answer first, then the comparison, then where it did best and worst
+    ans='**Yes.**' if snow['psnr_range'][1]<0 else '**No, it made things worse.**' if snow['psnr_range'][0]>0 else '**No, not in this test.**'
+    o=[f"{ans} murk's one underwater feature is storing drifting specks separately. Across {n} new underwater clips, "+(f"turning it on made files {size(snow['psnr'])} on average." if clear(snow) else 'turning it on made no real difference to file size.')]
+    b=min(snow['clips'],key=lambda c:snow['clips'][c][0])
+    if round(snow['clips'][b][0])<0: o[0]+=f" The most it saved on any clip was {abs(round(snow['clips'][b][0]))}% ({low(by[b])})."
+    o+=['','For comparison, AV1 is a widely used modern video format, and these are two programs that make AV1 files. At the same picture quality:','']
+    for k,c in rest: o.append(f"- murk's files were **{size(c['psnr'])}** than {short(k)}'s on average"+('.' if clear(c) else ', but clips varied too much to call that a real difference.'))
+    k,c=rest[0]; v=c['clips']; lo,hi=min(v,key=lambda i:v[i][0]),max(v,key=lambda i:v[i][0])
+    o+=['',f"Against {short(k)}, murk's best clip was {size(v[lo][0])} ({low(by[lo])}) and its worst was {size(v[hi][0])} ({low(by[hi])})."]
+    o+=['','<details><summary>Every clip</summary>','','File size at the same picture quality.','','| Clip | Specks stored separately, vs not | '+' | '.join(f'murk vs {short(k)}' for k,_ in rest)+' |','|---'*(1+len(s))+'|']
+    for g in p['groups']:
+        o.append(f'| **{g}, average** | '+' | '.join(f"**{size(x['groups'][g])}**" for x in s.values())+' |')
+        for c in d['clips']:
+            if c['group']==g: o.append(f"| [{nm(c)}]({c['page']}) | "+' | '.join(size(x['clips'][c['id']][0]) for x in s.values())+' |')
+    o+=['','</details>','','<details><summary>How it was measured</summary>','',p['tested']+f" This is codec version `{d['commit'][:7]}`, frozen before the clips were downloaded.",'','Quality above means PSNR. SSIM is a second quality measure. The range is where the average would likely fall with a different set of clips (95% bootstrap); a difference counts as real when the PSNR range does not include zero.','','| | PSNR | Range | SSIM | Range |','|---|---|---|---|---|']
+    pc=lambda x:f'{round(x):+d}%' if round(x) else '0%'
+    for k,c in s.items(): o.append(f"| {k} | {pc(c['psnr'])} | {pc(c['psnr_range'][0])} to {pc(c['psnr_range'][1])} | {pc(c['ssim'])} | {pc(c['ssim_range'][0])} to {pc(c['ssim_range'][1])} |")
+    rounds=[x for x in L if x['event']!='used']
     if len({x['round'] for x in rounds})>1:
-        o+=['','| Round | Version | Outcome |','|---|---|---|']
+        o+=['','Every round so far:','']
         for x in rounds:
             if x['event']=='frozen': continue
-            z='closed without a result: '+x['why'] if x['event']=='abandoned' else ', '.join(f"{n} {pc(c['psnr'])}" for n,c in json.load(open(f"{ROOT}/{x['file']}"))['summary'].items())
-            o.append(f"| {x['round']} | `{x['commit'][:7]}` | {z} |")
-    return '\n'.join(o)
+            z='closed without a result: '+x['why'] if x['event']=='abandoned' else ', '.join(f"{k} {pc(c['psnr'])}" for k,c in json.load(open(f"{ROOT}/{x['file']}"))['summary'].items())
+            o.append(f"- Round {x['round']} (`{x['commit'][:7]}`): {z}.")
+    return '\n'.join(o+['','</details>'])
 def readme(): 
     t=open(ROOT+'/README.md').read(); need(t.count(BEGIN)==1 and t.count(END)==1,'the README has lost its results markers'); a,r=t.split(BEGIN); m,z=r.split(END); return a,m,z
 def write(): 
