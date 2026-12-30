@@ -100,15 +100,11 @@ static double xexp(double v) {
     s *= s;
   return neg ? 1 / s : s;
 }
-#ifndef W0
-#define W0 0.3f
-#endif
-#ifndef MLR
-#define MLR 0.01f
-#endif
-#ifndef LIMIT
-#define LIMIT 160
-#endif
+
+#define W0 0.3f   // starting weight of each prediction
+#define MLR 0.01f // how fast the weights adapt
+#define LIMIT 160 // counters stop slowing down after this many bits
+
 static void init_tables(void) {
   for (int i = 0; i < 4096; i++) {
     double p = (i + 0.5) / 4096;
@@ -128,31 +124,7 @@ static void init_tables(void) {
   }
 }
 
-// Experiment, off unless MURK_PRIOR names a file: start from statistics learned on other clips.
-// It gained too little to use (see DECISIONS.md). Both programs need the same file.
-// MURK_DUMP makes the encoder write the counts such a file is made from.
-static Slot *PRS;
-static float *PRW;
-static uint32_t *CNT;
-
-static int prior_load(const char *fn) {
-  FILE *f = fopen(fn, "rb");
-  if (!f)
-    return 0;
-  size_t a = (size_t)NEL * NC * CSZ, b = (size_t)NEL * NSEL * NC;
-  PRS = malloc(a * sizeof(Slot));
-  PRW = malloc(b * 4);
-  int ok = fread(PRS, sizeof(Slot), a, f) == a && fread(PRW, 4, b, f) == b;
-  fclose(f);
-  return ok;
-}
-
 static void coder_reset(Coder *c) {
-  if (PRS) {
-    memcpy(c->s, PRS, sizeof c->s);
-    memcpy(c->w, PRW, sizeof c->w);
-    return;
-  }
   for (int e = 0; e < NEL; e++) {
     for (int i = 0; i < NC; i++)
       for (int j = 0; j < CSZ; j++)
@@ -258,9 +230,6 @@ static inline int bitn(Coder *c, int el, int sel, int b, int n, const int *cx) {
   int pi = (int)(p * 65536.0f);
   pi = clampi(pi, 24, 65536 - 24);
   b = ac(c, b, pi);
-  if (CNT)
-    for (int i = 0; i < n; i++)
-      CNT[(((size_t)el * NC + i) * CSZ + cx[i]) * 2 + b]++;
   float err = ((b ? 1.0f : 0.0f) - p) * MLR;
   for (int i = 0; i < n; i++) {
     float dw = err * st[i];

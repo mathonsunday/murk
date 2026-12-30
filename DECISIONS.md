@@ -2,7 +2,7 @@
 
 The main design choices, what else was considered, and what would change each one. Claude made them without asking first. The format comes from [ai-coding-kit](https://github.com/mathonsunday/ai-coding-kit/blob/main/templates/DECISIONS.md).
 
-Percentages here come from comparisons during development, on the clips the codec was tuned on. They explain why an option was picked; they are not test results. Test results are in the [README](README.md).
+Percentages here come from comparisons during development, on the clips the codec was tuned on: 11 deep-sea clips from MBARI's public animal pages. They explain why an option was picked; they are not test results. Test results are in the [README](README.md).
 
 ## The snow layer
 
@@ -28,16 +28,16 @@ Percentages here come from comparisons during development, on the clips the code
 
 | # | Idea | Result | What Would Bring It Back |
 |---|---|---|---|
-| 11 | Spend more bits on areas that later frames reuse | 1.2% more bits on 33-frame runs of open-water clips. The code is still there, switched off (`tpl`) | A gain on full-length clips or on seafloor |
-| 12 | Start from statistics learned on other clips | 0.3% fewer bits, for a 1.25 MB file. The code is still there, switched off (`MURK_PRIOR`) | A gain above about 2% |
-| 13 | Blend block edges with the neighbours' motion | 0.5% more bits: it hurt where a speck passes over still water. Removed | A per-block switch that gains |
+| 11 | Spend more bits on areas that later frames reuse | 1.2% more bits on 33-frame runs of open-water clips | A gain on full-length clips or on seafloor |
+| 12 | Start from statistics learned on other clips | 0.3% fewer bits, for a 1.25 MB file | A gain above about 2% |
+| 13 | Blend block edges with the neighbours' motion | 0.5% more bits: it hurt where a speck passes over still water | A per-block switch that gains |
 
 ## Testing
 
 | # | What Decision Is This | Chosen Approach | Alternatives Not Picked (and Why) | Rationale | Known Trade-offs / Limits | What Would Reverse It |
 |---|---|---|---|---|---|---|
 | 14 | How results are produced | One command, `tools/release.py run`: freeze the code, let the commit's hash draw the clips, download them only then, score, and write the README section | • *Hold back some clips kept on the same machine*: they can be looked at early, on purpose or by accident | Footage that isn't there can't influence the code | A drawn clip can't be a test clip again, so each new version needs new clips | - |
-| 15 | Test footage | 53 openly licensed clips on Wikimedia Commons, listed in `release/pool.json`. Each round draws 8 deep sea and 4 shallow sea | • *The 11 MBARI clips used during development*: one institution, and not redistributable<br>• *Swimming pools, rivers, adverts, interviews*: not the sea, or not footage | Many cameras and institutions, and anyone can fetch the same files | Picked by title and catalogue entry, not by watching them. Already compressed once. More clips are needed after one more round | Uncompressed footage |
+| 15 | Test footage | 53 openly licensed clips on Wikimedia Commons, listed in `release/pool.json`. Each round draws 8 deep sea and 4 shallow sea | • *The 11 development clips*: already tuned on, and all from one institution<br>• *Swimming pools, rivers, adverts, interviews*: not the sea, or not footage | Many cameras and institutions, and anyone can fetch the same files | Picked by title and catalogue entry, not by watching them. Already compressed once. More clips are needed after one more round | Uncompressed footage |
 | 16 | What to compare with | libaom 10-bit at cpu-used 2, and SVT-AV1 8-bit at preset 2 | • *Only SVT-AV1*: the weaker of the two here, which would flatter murk | Two independent AV1 encoders | Slower libaom settings were not tried | A stronger AV1 setting |
 | 17 | Scoring | Bits needed for equal PSNR, with SSIM also reported | • *VMAF*: not in the ffmpeg used | Simple and hard to game | PSNR is not the same as looking good, and there was no viewing test | - |
 | 18 | Quality settings in a round | Five planned settings. Where a clip's quality ranges overlap too little to compare, add a murk setting at each end, up to three times | • *Fixed settings only*: a very grainy clip couldn't be compared<br>• *Drop such clips*: leaves out a hard kind of footage | The rule looks only at whether a comparison exists, not at who is ahead | A few more encodes on unusual clips | - |

@@ -228,6 +228,33 @@ refused(
 )
 undo()
 r('git', 'checkout', '-q', 'dev')
+# rewriting the measured codec without changing what it does
+edit('src/dec.c', 'return 2;', 'return 3;')
+commit('refactor')
+D = json.load(open(f"{T}/{X.last(X.ledger())['file']}"))
+wrong = [0]
+for s in D['scores']:
+    s.setdefault('u', 0)
+    s.setdefault('v', 0)
+X.rescore = lambda b, clips, jobs: [
+    dict(next(s for s in D['scores'] if (s['codec'], s['clip'], s['q']) == ('murk', *j)), bytes=1)
+    if wrong[0] else next(s for s in D['scores'] if (s['codec'], s['clip'], s['q']) == ('murk', *j))
+    for j in jobs
+]
+real_load = X.json.load
+X.json.load = lambda f: D if str(getattr(f, 'name', '')).endswith('round-1.json') else real_load(f)
+wrong[0] = 1
+refused('calling a changed codec a refactor', X.refactor, 'not the same codec')
+wrong[0] = 0
+X.refactor()
+r('git', 'branch', '-f', 'main')
+r('git', 'checkout', '-q', 'main')
+X.verify()
+r('git', 'commit', '--allow-empty', '-qm', 'x')
+r('git', 'checkout', '-q', 'dev')
+ok += 1
+print('works: a rewrite with identical output may go on main')
+X.json.load = real_load
 # a second round
 G[0] = 1.1
 before = set(X.used(X.ledger()))

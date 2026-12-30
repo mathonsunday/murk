@@ -12,7 +12,6 @@ static int CQ = 0;                              // the same, for colour
 static float ML = 1.0f;                         // weight of bits in the motion search
 static int NMR = 3;                             // candidates given a full trial
 static float MCUT = 1.25f;                      // ... unless this much worse than the best
-static int noalf, nodb, nobt, FAST;             // turn parts off, for experiments
 static float lam, slam;                         // price of a bit in squared, absolute error
 static uint8_t *srcb;                           // the whole input video
 static pel *S[3];                               // source as 10-bit
@@ -679,7 +678,7 @@ static float leaf_best(Codec *C, int x, int y, int w, int h, MvP *par, Best *b) 
       ord[k] = m;
     }
     if (C->intra_only)
-      for (int k = 0; k < (FAST ? 2 : 4); k++) {
+      for (int k = 0; k < 4; k++) {
         I.imode = ord[k];
         try_intra(C, &I, x, y, w, h, b, k < 2 ? 7 : 1);
       }
@@ -716,12 +715,10 @@ static float search(Codec *C, int x, int y, int w, int h, int bt, PL *pl, MvP pa
   save(C, x, y, w, h, sv);
   pl->n = 1;
   pl->s[0] = 0;
-  int q = w == h && bt == 0 && w > 8, hs = bt < 2 && h > 8 && !nobt, vs = bt < 2 && w > 8 && !nobt;
-  int flat = b->I.skip && (best < lam * 6 || (FAST && w <= 32));
+  int q = w == h && bt == 0 && w > 8, hs = bt < 2 && h > 8, vs = bt < 2 && w > 8;
+  int flat = b->I.skip && best < lam * 6;
   if (b->I.cbf == 0 && b->I.intra && best < lam * 8)
     flat = 1;
-  if (FAST && (w != h || bt || w > 32 || w < 16))
-    hs = vs = 0;
   if (b->I.skip && bt)
     hs = vs = 0;
   float jq = 1e30f;
@@ -1095,8 +1092,7 @@ static void alf_choose(Codec *C, int *mode, Alf *out) {
 }
 
 // ---------- look-ahead on the source: motion between originals ----------
-// TF: denoise reference frames along motion. TPL: spend more on areas reused later (off, no gain)
-static float TF = 1.0f, TPL = 0.0f;
+static float TF = 1.0f; // strength of denoising reference frames along motion
 static Pic **SP;
 static long spclock, *SU;
 
@@ -1269,74 +1265,6 @@ static void tfilter(int t, int qp,
   }
 }
 
-// how much later frames reuse each 16x16 block, propagated backwards along motion
-static float **IMP;
-
-static void importance(Sch *s, int k) {
-  int w = W / 16, h = H / 16, n = w * h;
-  IMP = calloc(N, sizeof *IMP);
-  for (int i = 0; i < N; i++)
-    IMP[i] = calloc(n, 4);
-  float *ic = malloc(n * 4);
-  for (int i = k - 1; i >= 0; i--) {
-    int t = s[i].poc;
-    Pic *a = srcpic(t);
-    int st = a->st[0];
-    for (int y = 0; y < h; y++)
-      for (int x = 0; x < w; x++) {
-        const pel *p = a->p[0] + y * 16 * st + x * 16;
-        int m = 0, dc = 0, hz = 0, vt = 0;
-        for (int j = 0; j < 16; j++)
-          for (int q = 0; q < 16; q++)
-            m += p[j * st + q];
-        m = (m + 128) >> 8;
-        for (int j = 0; j < 16; j++)
-          for (int q = 0; q < 16; q++) {
-            int v = p[j * st + q];
-            dc += AB(v - m);
-            hz += AB(v - p[j * st - 1]);
-            vt += AB(v - p[q - st]);
-          }
-        ic[y * w + x] = MIN(dc, MIN(hz, vt)) + 64;
-      }
-    if (s[i].lo >= 0) {
-      BM *m0 = mfield(a, srcpic(s[i].lo), 16),
-         *m1 = s[i].hi >= 0 ? mfield(a, srcpic(s[i].hi), 16) : 0;
-      for (int b = 0; b < n; b++) {
-        int c0 = m0[b].c, c1 = m1 ? m1[b].c : 1 << 30;
-        float c = MIN(c0, c1);
-        int bi = m1 && AB(c0 - c1) < 0.25f * c;
-        if (bi)
-          c *= 0.8f;
-        float fr = 1 - c / ic[b];
-        if (fr <= 0)
-          continue;
-        float amt = (IMP[t][b] + ic[b]) * fr;
-        for (int r = 0; r < 2; r++) {
-          BM *M = r ? m1 : m0;
-          if (!M || (!bi && (r ? c1 >= c0 : c0 > c1)))
-            continue;
-          float am = bi ? amt * 0.5f : amt;
-          float *D = IMP[r ? s[i].hi : s[i].lo];
-          float px = (b % w) + M[b].x / 64.0f, py = (b / w) + M[b].y / 64.0f;
-          int ix = (int)floorf(px), iy = (int)floorf(py);
-          float fx = px - ix, fy = py - iy;
-          for (int q = 0; q < 4; q++) {
-            int X = ix + (q & 1), Y = iy + (q >> 1);
-            if (X >= 0 && Y >= 0 && X < w && Y < h)
-              D[Y * w + X] += am * (q & 1 ? fx : 1 - fx) * (q >> 1 ? fy : 1 - fy);
-          }
-        }
-      }
-      free(m0);
-      free(m1);
-    }
-    for (int b = 0; b < n; b++)
-      IMP[t][b] = log2f((IMP[t][b] + ic[b]) / ic[b]);
-  }
-  free(ic);
-}
-
 // squared error (10-bit steps, as in the block coder) of a decoded file, plus its size, in one cost
 static double file_cost(const char *in, const char *rec, const char *mk, int bq) {
   FILE *a = fopen(in, "rb"), *b = fopen(rec, "rb"), *m = fopen(mk, "rb");
@@ -1405,8 +1333,164 @@ static int try_both(int n, char **v, const char *rec, int bq, int verbose) {
   return bad;
 }
 
-int main(int ac_, char **v) {
-  if (ac_ < 7) {
+static int VERBOSE;
+
+typedef struct {
+  const char *name;
+  float *f;
+  int *i;
+} Setting;
+
+// key=value on the command line; for experiments, the defaults are what gets tested
+static const Setting SETTINGS[] = {
+    {"snow", 0, &SNOW}, {"v", 0, &VERBOSE}, {"lam", &LAMK, 0}, {"iq", 0, &IQ},
+    {"cq", 0, &CQ},     {"ml", &ML, 0},     {"nmr", 0, &NMR},  {"mcut", &MCUT, 0},
+    {"tf", &TF, 0},     {"snsh", 0, &SNSH}, {"sna", &SNA, 0},  {"snt", &SNT, 0},
+    {"snq", &SNQ, 0},   {"snc", &SNC, 0},
+};
+
+static int set(const char *arg) {
+  const char *e = strchr(arg, '=');
+  for (size_t i = 0; i < sizeof SETTINGS / sizeof *SETTINGS; i++) {
+    const Setting *s = &SETTINGS[i];
+    if (strlen(s->name) != (size_t)(e - arg) || strncmp(arg, s->name, e - arg))
+      continue;
+    if (s->f)
+      *s->f = atof(e + 1);
+    else
+      *s->i = atof(e + 1);
+    return 1;
+  }
+  return 0;
+}
+
+static int write_file(const char *name, const void *data, size_t n) {
+  FILE *f = fopen(name, "wb");
+  if (!f)
+    return 0;
+  int ok = fwrite(data, 1, n, f) == n;
+  return !fclose(f) && ok;
+}
+
+// find the specks, take them out of the luma in RY, and store them at the start of the file
+static void code_specks(Codec *C, int bq) {
+  size_t fs = (size_t)W * H * 3 / 2;
+  snow_init();
+  SNV = VERBOSE;
+  SD = malloc(sizeof(int) * W * H);
+  RY = malloc((size_t)N * W * H * 2);
+  for (int t = 0; t < N; t++)
+    for (int i = 0; i < W * H; i++)
+      RY[(size_t)t * W * H + i] = srcb[t * fs + i] << 2;
+  SP_ = snow_fit(bq, &NSP);
+  snow_syntax(&C->c, &SP_, NSP);
+  if (VERBOSE)
+    fprintf(stderr, "snow: %d specks, %zu bytes\n", NSP, C->c.pos - 10);
+}
+
+static size_t plane_size(int pl) {
+  return (size_t)(W * H) >> (pl ? 2 : 0);
+}
+
+// put frame t, without its specks, in S
+static void load_source(int t) {
+  const uint8_t *q = srcb + (size_t)t * W * H * 3 / 2;
+  for (int pl = 0; pl < 3; q += plane_size(pl), pl++)
+    for (size_t j = 0; j < plane_size(pl); j++)
+      S[pl][j] = q[j] << 2;
+  if (SNOW)
+    for (int j = 0; j < W * H; j++)
+      S[0][j] = clip10(RY[(size_t)t * W * H + j]);
+}
+
+static void code_blocks(Codec *C) {
+  for (int y = 0; y < H; y += SB)
+    for (int x = 0; x < W; x += SB) {
+      memset(C->L, 0, sizeof C->L);
+      int dq = 0;
+      sb_qp(C, &dq);
+      // search tries everything and leaves its choices in p and g; emit then codes them for real
+      PL p;
+      MvP mp = {.ok = 0};
+      Hist h0 = C->h;
+      search(C, x, y, SB, SB, 0, &p, mp, 1e30f);
+      Info g[64];
+      for (int j = 0; j < 8; j++)
+        memcpy(g + j * 8, G(C, x, y + j * 8), 8 * sizeof(Info));
+      cleardone(C, x, y, SB, SB);
+      C->h = h0;
+      int z = 0;
+      emit(C, &p, &z, x, y, SB, SB, 0, g);
+    }
+}
+
+static void code_frame(Codec *C, Sch *s, int bq) {
+  clock_t t0 = clock();
+  size_t p0 = C->c.pos;
+  frame_begin(C, s);
+  load_source(s->poc);
+  int off = C->intra_only ? IQ : QOFF[MIN(s->layer, 7)];
+  off = MAX(off, -2) + 2;
+  num(&C->c, E_HDR, s->layer, off);
+  set_qp(C, bq + off, CQ);
+  lam = LAMK * C->step * C->step * 0.26f * (C->intra_only ? 0.85f : s->layer > 1 ? 1.1f : 1.0f);
+  slam = ML * sqrtf(lam);
+  // frames that others refer to are coded from a denoised source, but filtered to match the real
+  // one
+  int denoise = TF > 0 && s->layer <= 2;
+  pel *org[3];
+  if (denoise) {
+    for (int pl = 0; pl < 3; pl++) {
+      org[pl] = malloc(plane_size(pl) * 2);
+      memcpy(org[pl], S[pl], plane_size(pl) * 2);
+    }
+    tfilter(s->poc, C->qp, TF * (s->layer == 0 ? 1.5f : s->layer == 1 ? 0.95f : 0.6f));
+  }
+  code_blocks(C);
+  if (denoise)
+    for (int pl = 0; pl < 3; pl++) {
+      memcpy(S[pl], org[pl], plane_size(pl) * 2);
+      free(org[pl]);
+    }
+  deblock(C);
+  int m = 0;
+  Alf a;
+  memset(&a, 0, sizeof a);
+  alf_choose(C, &m, &a);
+  alf_syntax(C, &m, &a);
+  alf_apply(C, m, &a);
+  frame_end(C);
+  if (!VERBOSE)
+    return;
+  double e = 0;
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      int d = C->cur->p[0][y * C->cur->st[0] + x] - S[0][y * W + x];
+      e += d * d;
+    }
+  fprintf(stderr, "poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n", s->poc, s->layer,
+          C->qp, C->c.pos - p0, 10 * log10(1023.0 * 1023 * W * H / e), m,
+          (double)(clock() - t0) / CLOCKS_PER_SEC);
+}
+
+// the decoded frame, specks included, as 8-bit video
+static void store_frame(Codec *C, int t, uint8_t *o) {
+  if (SNOW)
+    snow_frame(SP_, NSP, t, SD);
+  for (int pl = 0; pl < 3; pl++) {
+    int w = W >> (pl > 0), h = H >> (pl > 0);
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++) {
+        int z = C->cur->p[pl][y * C->cur->st[pl] + x];
+        if (SNOW && !pl)
+          z = clip10(z + SD[y * W + x]);
+        *o++ = clampi((z + 2) >> 2, 0, 255);
+      }
+  }
+}
+
+int main(int argc, char **v) {
+  if (argc < 7) {
     fprintf(stderr, "murkenc in.yuv W H frames qp out.murk [recon.yuv] [key=value ...]\n");
     return 2;
   }
@@ -1415,72 +1499,20 @@ int main(int ac_, char **v) {
   N = atoi(v[4]);
   int bq = atoi(v[5]);
   char *rec = 0;
-  int verbose = 0;
-  for (int i = 7; i < ac_; i++) {
-    char *e = strchr(v[i], '=');
-    if (!e) {
+  for (int i = 7; i < argc; i++) {
+    if (!strchr(v[i], '='))
       rec = v[i];
-      continue;
-    }
-    double q = atof(e + 1);
-#define K(s) !strncmp(v[i], s "=", strlen(s) + 1)
-    if (K("lam"))
-      LAMK = q;
-    if (K("cq"))
-      CQ = q;
-    if (K("iq"))
-      IQ = q;
-    if (K("noalf"))
-      noalf = q;
-    if (K("nodb"))
-      nodb = q;
-    if (K("nobt"))
-      nobt = q;
-    if (K("fast"))
-      FAST = q;
-    if (K("v"))
-      verbose = q;
-    if (K("snow"))
-      SNOW = q;
-    if (K("snq"))
-      SNQ = q;
-    if (K("snsh"))
-      SNSH = q;
-    if (K("snc"))
-      SNC = q;
-    if (K("sna"))
-      SNA = q;
-    if (K("snt"))
-      SNT = q;
-    if (K("nmr"))
-      NMR = q;
-    if (K("mcut"))
-      MCUT = q;
-    if (K("ml"))
-      ML = q;
-    if (K("tf"))
-      TF = q;
-    if (K("tpl"))
-      TPL = q;
-    if (K("qoff")) {
-      int k = 0;
-      for (char *p = strtok(e + 1, ","); p && k < 8; p = strtok(0, ","))
-        QOFF[k++] = atoi(p);
+    else if (!set(v[i])) {
+      fprintf(stderr, "unknown setting: %s\n", v[i]);
+      return 2;
     }
   }
   if (W % 64 || H % 64) {
     fprintf(stderr, "size must be a multiple of 64\n");
     return 2;
   }
-  if (getenv("MURK_PRIOR") && !prior_load(getenv("MURK_PRIOR"))) {
-    fprintf(stderr, "bad statistics file\n");
-    return 1;
-  }
-  char *dump = getenv("MURK_DUMP");
-  if (dump)
-    CNT = calloc((size_t)NEL * NC * CSZ * 2, 4);
   if (SNOW == 2)
-    return try_both(ac_, v, rec, bq, verbose);
+    return try_both(argc, v, rec, bq, VERBOSE);
   init_all();
   size_t fs = (size_t)W * H * 3 / 2;
   srcb = malloc(fs * N);
@@ -1497,146 +1529,22 @@ int main(int ac_, char **v) {
   for (int i = 0; i < 10; i++)
     put(&C->c, hd[i]);
   enc_start(&C->c);
-  if (SNOW) {
-    snow_init();
-    SNV = verbose;
-    SD = malloc(sizeof(int) * W * H);
-    RY = malloc((size_t)N * W * H * 2);
-    for (int t = 0; t < N; t++)
-      for (int i = 0; i < W * H; i++)
-        RY[(size_t)t * W * H + i] = srcb[t * fs + i] << 2;
-    SP_ = snow_fit(bq, &NSP);
-    snow_syntax(&C->c, &SP_, NSP);
-    if (verbose)
-      fprintf(stderr, "snow: %d specks, %zu bytes\n", NSP, C->c.pos - 10);
-  }
+  if (SNOW)
+    code_specks(C, bq);
   uint8_t *out = rec ? malloc(fs * N) : 0;
   Sch s[4096];
   int k = sched(s);
   SP = calloc(N, sizeof *SP);
   SU = calloc(N, sizeof *SU);
-  if (TPL > 0)
-    importance(s, k);
   for (int i = 0; i < k; i++) {
-    clock_t t0 = clock();
-    size_t p0 = C->c.pos;
-    frame_begin(C, &s[i]);
-    uint8_t *q = srcb + s[i].poc * fs;
-    for (int pl = 0; pl < 3; pl++) {
-      int n = (W * H) >> (pl ? 2 : 0);
-      for (int j = 0; j < n; j++)
-        S[pl][j] = q[j] << 2;
-      q += n;
-    }
-    if (SNOW)
-      for (int j = 0; j < W * H; j++)
-        S[0][j] = clip10(RY[(size_t)s[i].poc * W * H + j]);
-    int off = C->intra_only ? IQ : QOFF[MIN(s[i].layer, 7)];
-    off = MAX(off, -2) + 2;
-    num(&C->c, E_HDR, s[i].layer, off);
-    set_qp(C, bq + off, CQ);
-    lam = LAMK * C->step * C->step * 0.26f * (C->intra_only ? 0.85f : s[i].layer > 1 ? 1.1f : 1.0f);
-    slam = ML * sqrtf(lam);
-    float fl = lam;
-    pel *org[3];
-    if (TF > 0 && s[i].layer <= 2) {
-      for (int pl = 0; pl < 3; pl++) {
-        size_t n = (size_t)((W * H) >> (pl ? 2 : 0)) * 2;
-        org[pl] = malloc(n);
-        memcpy(org[pl], S[pl], n);
-      }
-      tfilter(s[i].poc, C->qp, TF * (s[i].layer == 0 ? 1.5f : s[i].layer == 1 ? 0.95f : 0.6f));
-    }
-    float im[1024], av = 0;
-    if (TPL > 0) {
-      int ns = 0;
-      for (int y = 0; y < H / 64; y++)
-        for (int x = 0; x < W / 64; x++) {
-          float a = 0;
-          for (int j = 0; j < 16; j++)
-            a += IMP[s[i].poc][(y * 4 + j / 4) * (W / 16) + x * 4 + j % 4];
-          im[ns++] = a / 16;
-          av += a / 16;
-        }
-      av /= ns;
-    }
-    for (int y = 0; y < H; y += SB)
-      for (int x = 0; x < W; x += SB) {
-        memset(C->L, 0, sizeof C->L);
-        int dq = TPL > 0 ? (int)lrintf(-TPL * (im[(y / 64) * (W / 64) + x / 64] - av)) : 0;
-        sb_qp(C, &dq);
-        lam = fl * powf(2, dq / 3.0f);
-        slam = ML * sqrtf(lam);
-        PL p;
-        MvP mp = {.ok = 0};
-        Hist h0 = C->h;
-        search(C, x, y, SB, SB, 0, &p, mp, 1e30f);
-        Info g[64];
-        for (int j = 0; j < 8; j++)
-          memcpy(g + j * 8, G(C, x, y + j * 8), 8 * sizeof(Info));
-        cleardone(C, x, y, SB, SB);
-        C->h = h0;
-        int z = 0;
-        emit(C, &p, &z, x, y, SB, SB, 0, g);
-      }
-    lam = fl;
-    slam = ML * sqrtf(lam);
-    if (TF > 0 && s[i].layer <= 2)
-      for (int pl = 0; pl < 3; pl++) {
-        memcpy(S[pl], org[pl], (size_t)((W * H) >> (pl ? 2 : 0)) * 2);
-        free(org[pl]);
-      }
-    if (!nodb)
-      deblock(C);
-    int m = 0;
-    Alf a;
-    memset(&a, 0, sizeof a);
-    if (!noalf)
-      alf_choose(C, &m, &a);
-    alf_syntax(C, &m, &a);
-    alf_apply(C, m, &a);
-    frame_end(C);
-    if (verbose) {
-      double e = 0;
-      for (int y = 0; y < H; y++)
-        for (int x = 0; x < W; x++) {
-          int d = C->cur->p[0][y * C->cur->st[0] + x] - S[0][y * W + x];
-          e += d * d;
-        }
-      fprintf(stderr, "poc %3d layer %d qp %d bytes %6zu Y %.2f alf %d  %.1fs\n", s[i].poc,
-              s[i].layer, C->qp, C->c.pos - p0, 10 * log10(1023.0 * 1023 * W * H / e), m,
-              (double)(clock() - t0) / CLOCKS_PER_SEC);
-    }
-    if (rec) {
-      uint8_t *o = out + s[i].poc * fs;
-      if (SNOW)
-        snow_frame(SP_, NSP, s[i].poc, SD);
-      for (int pl = 0; pl < 3; pl++) {
-        int w = W >> (pl > 0), h = H >> (pl > 0);
-        for (int y = 0; y < h; y++)
-          for (int x = 0; x < w; x++) {
-            int z = C->cur->p[pl][y * C->cur->st[pl] + x];
-            if (SNOW && !pl)
-              z = clip10(z + SD[y * W + x]);
-            *o++ = clampi((z + 2) >> 2, 0, 255);
-          }
-      }
-    }
-  }
-  if (dump) {
-    f = fopen(dump, "wb");
-    fwrite(CNT, 4, (size_t)NEL * NC * CSZ * 2, f);
-    fwrite(C->c.w, 4, (size_t)NEL * NSEL * NC, f);
-    fclose(f);
+    code_frame(C, &s[i], bq);
+    if (rec)
+      store_frame(C, s[i].poc, out + s[i].poc * fs);
   }
   enc_end(&C->c);
-  f = fopen(v[6], "wb");
-  fwrite(C->c.buf, 1, C->c.pos, f);
-  fclose(f);
-  if (rec) {
-    f = fopen(rec, "wb");
-    fwrite(out, 1, fs * N, f);
-    fclose(f);
+  if (!write_file(v[6], C->c.buf, C->c.pos) || (rec && !write_file(rec, out, fs * N))) {
+    fprintf(stderr, "cannot write output\n");
+    return 1;
   }
   return 0;
 }

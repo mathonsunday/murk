@@ -3,6 +3,7 @@
   release.py check     everything that must hold before footage is drawn
   release.py run       freeze, draw, download, encode, score, publish (resumes if interrupted)
   release.py abandon "reason"   close an open round without a result; its clips are used up
+  release.py refactor  show that a rewritten codec gives exactly the output that was tested, so its result still holds
   release.py verify    is what the README says exactly what the last release showed? (the git hook runs this)
 
 Why the test footage can be called unseen: it is not on this machine until the code is committed, checked and frozen.
@@ -452,7 +453,7 @@ def block():
         o.append(
             f"| {k} | {pc(c['psnr'])} | {pc(c['psnr_range'][0])} to {pc(c['psnr_range'][1])} | {pc(c['ssim'])} | {pc(c['ssim_range'][0])} to {pc(c['ssim_range'][1])} |"
         )
-    rounds = [x for x in L if x['event'] != 'used']
+    rounds = [x for x in L if 'round' in x]
     if len({x['round'] for x in rounds}) > 1:
         o += ['', 'Every round so far:', '']
         for x in rounds:
@@ -532,10 +533,61 @@ def verify(branch=None):
         e = last(L)
         need(e, 'main holds measured versions only, and nothing has been measured yet')
         now = git('write-tree', '--prefix=src/')
+        same = [e['codec']] + [x['codec'] for x in L if x['event'] == 'refactor' and x['same_as'] == e['round']]
         need(
-            now == e['codec'] or same_program(now, e['codec']),
+            any(now == c or same_program(now, c) for c in same),
             'main holds measured versions only: this codec differs from the last measured one. Commit it on a branch, then run a round'
         )
+
+
+def rescore(b, clips, jobs):
+    """Encode, decode and score with build b; finished encodes are kept, so this can be interrupted."""
+    import run as murk
+    from clips import WORK, prep
+    for c in clips:
+        file = f"{WORK}/{c['id']}.yuv"
+        if not os.path.exists(file):
+            prep(c['id'], fetch(c))
+        need(filesha(file).startswith(c['yuv']), f"{c['id']}: this is not the clip that was tested")
+    d = f'{ROOT}/work/release/same-' + sha(b.encode())[:12]
+    os.makedirs(d, exist_ok=True)
+
+    def one(job):
+        file = f'{d}/{job[0]}_{job[1]}.json'
+        if not os.path.exists(file):
+            s = murk.one((b, 'same', *job, []))
+            json.dump(s, open(file + '.t', 'w'))
+            os.replace(file + '.t', file)
+            print('.', end='', flush=True)
+        return json.load(open(file))
+    with ThreadPoolExecutor(5) as ex:
+        return list(ex.map(one, jobs))
+
+
+def refactor():
+    """A rewrite that changes no output keeps its result: same size and same picture for every encode of the last round."""
+    L = ledger()
+    e = last(L)
+    need(e, 'nothing has been measured yet')
+    need(not open_round(L), 'a round is open')
+    need(not git('status', '--porcelain'), 'there are uncommitted changes')
+    d = json.load(open(f"{ROOT}/{e['file']}"))
+    old = [s for s in d['scores'] if s['codec'] == 'murk']
+    new = rescore(bins(git('rev-parse', 'HEAD')), d['clips'], [(s['clip'], s['q']) for s in old])
+    for a, b in zip(old, new):
+        need(
+            all(a[k] == b[k] for k in ('clip', 'q', 'bytes', 'y', 'u', 'v', 'ssim')),
+            f"not the same codec: {a['clip']} at {a['q']} was {a['bytes']} bytes, now {b['bytes']}"
+        )
+    append(
+        dict(
+            event='refactor', codec=git('rev-parse', 'HEAD:src'), same_as=e['round'],
+            why=f'gives the same size and picture in all {len(old)} encodes of the round'
+        )
+    )
+    git('add', LEDGER)
+    git('commit', '-q', '-m', f"Same output as round {e['round']}")
+    print(f"\nsame output as round {e['round']} in all {len(old)} encodes")
 
 
 def abandon(why):
@@ -556,6 +608,8 @@ if __name__ == '__main__':
             print('ready to run')
         elif a == ['run']:
             run()
+        elif a == ['refactor']:
+            refactor()
         elif a == ['write']:
             write()
         elif a == ['verify']:

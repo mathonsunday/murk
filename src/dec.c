@@ -56,10 +56,6 @@ int main(int c, char **v) {
   if (!W || !H || !N)
     return 1;
   init_all();
-  if (getenv("MURK_PRIOR") && !prior_load(getenv("MURK_PRIOR"))) {
-    fprintf(stderr, "bad statistics file\n");
-    return 1;
-  }
   Codec *C = codec_new();
   C->c.buf = b;
   C->c.len = n;

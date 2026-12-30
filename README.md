@@ -111,7 +111,7 @@ The results section above is written by one command, `python3 tools/release.py r
 3. Downloads the drawn clips. They were not on the machine before this.
 4. Encodes, decodes and scores them, and writes the results.
 
-Each clip is a test clip only once. A changed codec gets a new round with new clips, and every round stays listed in the [ledger](release/ledger.jsonl). A git hook rejects edited results, and any change to the codec on `main` that hasn't been through a round. Turn it on with `git config core.hooksPath .githooks`.
+Each clip is a test clip only once. A changed codec gets a new round with new clips, and every round stays listed in the [ledger](release/ledger.jsonl). A git hook rejects edited results, and any codec on `main` whose output differs from the one that was tested (`release.py refactor` checks that a rewrite changes nothing). Turn it on with `git config core.hooksPath .githooks`.
 
 ## Development
 

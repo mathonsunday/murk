@@ -92,7 +92,7 @@ MUTANTS = [
     ('decoder fuses multiply-adds', DEC, [], None),
     ('encoder reports the source as its picture', ENC,
      [('enc.c', '*o++ = clampi((z + 2) >> 2, 0, 255);',
-       '*o++ = srcb[s[i].poc * fs + (pl ? W * H + (pl - 1) * W * H / 4 : 0) + y * w + x];')], None),
+       '*o++ = srcb[(size_t)t * W * H * 3 / 2 + (pl ? W * H + (pl - 1) * W * H / 4 : 0) + y * w + x];')], None),
     ('one byte damaged', None, [], flip_bit),
     ('file cut in half', None, [], cut_in_half),
     ('both: wrong half-pixel filter', BOTH,

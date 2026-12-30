@@ -105,9 +105,8 @@ static void cleardone(Codec *C, int x, int y, int w, int h) {
   }
 }
 
-#ifndef TXMIN
-#define TXMIN 8
-#endif
+#define TXMIN 8 // smallest block that may be split into smaller transforms
+
 // ---------- coefficients ----------
 typedef struct {
   int sc, pl, inter, sz, nbc;
@@ -1081,9 +1080,8 @@ static void alf_push(Codec *C, const Alf *a) {
 }
 
 // ---------- frame structure ----------
-#ifndef GOP
-#define GOP 32
-#endif
+#define GOP 32 // frames between the frames coded first
+
 typedef struct {
   int poc, layer, lo, hi;
 } Sch;
@@ -1178,7 +1176,8 @@ static void set_qp(Codec *C, int qp, int cq) {
   C->stepc = qstep(qp + cq);
 }
 
-static void sb_qp(Codec *C, int *d) { // quality change for this 64x64 area
+// Quality change for this 64x64 area. Part of the format; the encoder always sends 0 for now.
+static void sb_qp(Codec *C, int *d) {
   *d = snum(&C->c, 18, *d);
   *d = clampi(*d, -12, 12);
   C->step = qstep(C->qp + *d);
