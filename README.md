@@ -1,6 +1,6 @@
 # murk
 
-murk is a video codec for underwater footage, written from scratch in about 900 dense lines of C. Deep-sea video is full of drifting specks, known as marine snow, that ordinary codecs spend many bits on or smear away. murk finds the specks, stores each one once as a moving object, and draws them back over the decoded video.
+murk is a video codec for underwater footage, written from scratch in C. Deep-sea video is full of drifting specks, known as marine snow, that ordinary codecs spend many bits on or smear away. murk finds the specks, stores each one once as a moving object, and draws them back over the decoded video.
 
 ![Left: the scene without specks. Middle: the specks alone. Right: the decoded video.](demo/layers.png)
 
@@ -63,9 +63,10 @@ Every round so far:
 
 ## What we learned
 
-- **Codecs don't only spend bits on specks, they lose them.** Counting only the bits AV1 spends on specks badly underestimates what a speck layer can save, because AV1 also blurs or drops many of them.
+- **The layer only pays off when there is a lot of snow.** It was developed on deep-sea clips, some of them full of drifting specks, and saved a lot on those. Most of the test clips show seafloor, rock and animals, with little for it to store.
+- **Codecs don't only spend bits on specks, they lose them.** On the clips used during development, AV1 blurred or dropped many specks. Counting only the bits it spends on them understates what a speck layer can save.
 - **Small blocks matter.** murk's smallest transform was first 8x8 pixels, too coarse for specks a few pixels wide. Adding 4x4 was one of the largest gains.
-- **Telling snow from animal is the hard part.** A speckled animal can match on brightness, shape and steady motion. So murk encodes each clip with and without the layer and keeps the better file.
+- **Telling snow from animal is hard.** A speckled animal can match on brightness, shape and steady motion. So murk encodes each clip with and without the layer and keeps the better file.
 
 ## How it works
 
@@ -79,7 +80,7 @@ Every round so far:
 4. Store the result with an arithmetic coder that blends several predictions for each bit.
 5. Clean up the picture with a deblocking filter and an adaptive filter.
 
-The design choices, including the ones that failed, are in [DECISIONS.md](DECISIONS.md).
+The code is in `src`; start with the comment at the top of [common.h](src/common.h). The design choices, including ideas that didn't work, are in [DECISIONS.md](DECISIONS.md).
 
 ## What could come next
 
@@ -89,6 +90,8 @@ The design choices, including the ones that failed, are in [DECISIONS.md](DECISI
 
 ## Use
 
+Building needs `make` and `clang`.
+
 ```
 make
 build/murkenc in.yuv 960 512 97 26 out.murk     # width, height, frames, quality number (lower = better)
@@ -97,20 +100,29 @@ build/murkdec out.murk scene.yuv scene            # without the specks
 build/murkdec out.murk specks.yuv specks          # only the specks
 ```
 
-Input is raw 8-bit 4:2:0 video whose sides are multiples of 64. There is no sound, seeking or recovery from damaged files. It has been run on Apple silicon.
+Input is raw 8-bit 4:2:0 video whose sides are multiples of 64. There is no sound, seeking or recovery from damaged files. It has only been built and run on Apple silicon.
 
 ## How results are produced
 
-Every number in the results section comes from one command, `python3 tools/release.py run`. In order, it:
+The results section above is written by one command, `python3 tools/release.py run`. In order, it:
 
-1. Refuses to start unless the code is committed, a second memory-checked build decodes to the same picture, and all 16 deliberately planted bugs are caught.
-2. Freezes that commit. The commit's hash decides which clips are drawn from [the pool](release/pool.json), as set out in [the plan](release/plan.json).
-3. Downloads the drawn clips. This is the first time they are on the machine.
-4. Encodes, decodes, scores (adding quality settings for a clip whose quality ranges miss each other), and writes the results section, including the verdicts.
+1. Checks the codec, and stops if anything fails.
+2. Freezes the code. The frozen commit's hash decides which clips are drawn from [the pool](release/pool.json), following [the plan](release/plan.json).
+3. Downloads the drawn clips. They were not on the machine before this.
+4. Encodes, decodes and scores them, and writes the results.
 
-Drawn clips are then used up: they can be studied and tuned on, but never tested on again. A changed codec gets a new round with new clips. A git hook rejects results that differ from the recorded ones, measured numbers elsewhere in this file, and any codec on `main` that hasn't been through a round. The [ledger](release/ledger.jsonl) lists every round.
+Each clip is a test clip only once. A changed codec gets a new round with new clips, and every round stays listed in the [ledger](release/ledger.jsonl). A git hook rejects edited results, and any change to the codec on `main` that hasn't been through a round. Turn it on with `git config core.hooksPath .githooks`.
 
-`python3 tools/test_release.py` tries to get around these rules and expects to be refused. `tools/run.py` is for development comparisons. All of this needs numpy, and ffmpeg with libaom and SVT-AV1; paths are at the top of `tools/clips.py`. Turn the hook on with `git config core.hooksPath .githooks`.
+## Development
+
+| | |
+|---|---|
+| `python3 tools/check.py mutants` | Checks the codec on two small clips in `tests`, and checks that 16 bugs planted on purpose are caught |
+| `python3 tools/clips.py` | Downloads the clips from finished rounds, which are free to study and tune on |
+| `python3 tools/anchor.py dev`, then `python3 tools/run.py NAME` | Compares a changed codec with AV1 on five of those clips |
+| `python3 tools/test_release.py` | Tries to get around the release rules and expects to be refused |
+
+The tools need Python with numpy. All but `check.py` and `test_release.py` also need an ffmpeg with libaom and SVT-AV1; set `FFMPEG_DIR` if it isn't the one on your path.
 
 ## Who made it
 

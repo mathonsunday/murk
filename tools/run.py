@@ -1,40 +1,64 @@
-"""Development runs only; published results come from release.py.
-run.py TAG [dev|used] [-b builddir] [key=value ...]: encode, decode with the separate decoder, require an exact match, score the decoded file."""
-import sys,os,subprocess,json,time
+"""Development runs. Published results come only from release.py.
+
+run.py NAME [dev|used] [-b builddir] [key=value ...]
+Encodes, decodes with the separate decoder, requires an exact match, scores the decoded file and
+compares with the AV1 scores from anchor.py. key=value sets an encoder setting, e.g. snow=0."""
+import json
+import os
+import subprocess
+import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
-sys.path.insert(0,os.path.dirname(__file__))
-from clips import *; from anchor import score; import bd
-PRIOR=os.environ.get('PRIOR',''); DUMP=os.environ.get('DUMP','')
-QPS=[16,21,26,31,36]
-R0=W+'/..'
-def one(a):
-    b,tag,n,q,kv=a; t=f'{W}/m_{tag}_{n}_{q}'; ref=f'{W}/{n}.yuv'; env=dict(os.environ)
-    if PRIOR: env['MURK_PRIOR']=PRIOR.replace('@',n)
-    if DUMP: env['MURK_DUMP']=f'{W}/{n}_{q}.cnt'
-    B=b if os.path.isabs(b) else f'{R0}/{b}'; t0=time.time()
-    subprocess.run([f'{B}/murkenc',ref,str(WI),str(HE),str(N),str(q),t+'.murk',t+'.rec',*kv],check=True,env=env); t1=time.time()
-    subprocess.run([f'{B}/murkdec',t+'.murk',t+'.yuv'],check=True,env=env); t2=time.time()
-    assert open(t+'.rec','rb').read()==open(t+'.yuv','rb').read(),f'MISMATCH {n} {q}'
-    s=score(ref,t+'.yuv',os.path.getsize(t+'.murk')); os.remove(t+'.rec'); os.remove(t+'.yuv')
-    return dict(codec=tag,clip=n,q=q,sec=round(t1-t0,1),dec=round(t2-t1,2),**s)
-def go(tag,st='dev',b='build',kv=()):
-    with ThreadPoolExecutor(6) as ex: r=list(ex.map(one,[(b,tag,n,q,list(kv)) for q in QPS for n in (DEV if st=='dev' else USED)]))
-    json.dump(r,open(f'{R0}/results/{tag}_{st}.json','w'),indent=0); return r
-def compare(r,st,tag,bases):
-    for x in bases:
-        A=[]
-        for p in (f'anchor_{st}',f'{x}_{st}'):
-            f=f'{R0}/results/{p}.json'
-            if os.path.exists(f): A+=[i for i in json.load(open(f)) if i['codec']==x]
-        t=bd.table(A+r,x,tag); m=bd.np.mean(list(t.values()),0)
-        print(f'vs {x:9s} Y {m[0]:6.2f}  YUV {m[1]:6.2f}  SSIM {m[2]:6.2f}   per clip Y:',' '.join(f'{c[:5]}={v[0]:.1f}' for c,v in t.items()))
-if __name__=='__main__':
-    a=sys.argv[1:]; tag=a.pop(0); st='dev'; b='build'; bases=['aom10']; kv=[]
-    while a:
-        x=a.pop(0)
-        if x=='-b': b=a.pop(0)
-        elif x=='-v': bases+=a.pop(0).split(',')
-        elif '=' in x: kv.append(x)
-        elif x=='used': st=x
-    r=go(tag,st,b,kv); compare(r,st,tag,bases)
-    print('  encode %.0fs decode %.1fs per clip (mean)'%(sum(i['sec'] for i in r)/len(r),sum(i['dec'] for i in r)/len(r)))
+
+import numpy as np
+
+import bd
+from anchor import score
+from clips import DEV, FRAMES, HEIGHT, ROOT, USED, WIDTH, WORK
+
+QUALITY = [16, 21, 26, 31, 36]
+
+
+def one(job):
+    build, name, clip, q, settings = job
+    t = f'{WORK}/m_{name}_{clip}_{q}'
+    ref = f'{WORK}/{clip}.yuv'
+    t0 = time.time()
+    subprocess.run([f'{build}/murkenc', ref, str(WIDTH), str(HEIGHT), str(FRAMES), str(q),
+                    t + '.murk', t + '.rec', *settings], check=True)
+    t1 = time.time()
+    subprocess.run([f'{build}/murkdec', t + '.murk', t + '.yuv'], check=True)
+    t2 = time.time()
+    if open(t + '.rec', 'rb').read() != open(t + '.yuv', 'rb').read():
+        raise RuntimeError(f'the decoder does not match the encoder: {clip} at {q}')
+    s = score(ref, t + '.yuv', os.path.getsize(t + '.murk'))
+    os.remove(t + '.rec')
+    os.remove(t + '.yuv')
+    return dict(codec=name, clip=clip, q=q, sec=round(t1 - t0, 1), dec=round(t2 - t1, 2), **s)
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:]
+    name, group, build, settings = args.pop(0), 'dev', 'build', []
+    while args:
+        a = args.pop(0)
+        if a == '-b':
+            build = args.pop(0)
+        elif a in ('dev', 'used'):
+            group = a
+        elif '=' in a:
+            settings.append(a)
+        else:
+            sys.exit(__doc__)
+    build = os.path.join(ROOT, build)
+    jobs = [(build, name, c, q, settings) for q in QUALITY for c in (DEV if group == 'dev' else USED)]
+    with ThreadPoolExecutor(5) as ex:
+        scores = list(ex.map(one, jobs))
+    os.makedirs(WORK + '/results', exist_ok=True)
+    json.dump(scores, open(f'{WORK}/results/{name}_{group}.json', 'w'), indent=0)
+    av1 = f'{WORK}/results/av1_{group}.json'
+    if os.path.exists(av1):
+        for codec in ('aom10', 'svt8'):
+            bd.show(json.load(open(av1)) + scores, codec, name)
+    print('seconds per clip: encode %.0f, decode %.1f' %
+          (np.mean([s['sec'] for s in scores]), np.mean([s['dec'] for s in scores])))
