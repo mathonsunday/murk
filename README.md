@@ -127,3 +127,7 @@ The tools need Python with numpy. All but `check.py` and `test_release.py` also 
 ## Who made it
 
 Claude wrote the code, made the design choices and ran the tests, directed by the repository owner.
+
+## Licence
+
+[MIT](LICENSE)
